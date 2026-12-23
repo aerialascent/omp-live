@@ -12,7 +12,7 @@ struct PillWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: PillAttributes.self) { context in
             Dropdown(state: context.state)
-                .widgetURL(claudeLink)
+                .widgetURL(chatLink)
         } dynamicIsland: { context in
             DynamicIsland {
                 // Only iPhones show this one. Leaving it empty makes every redraw on the Mac faster
@@ -25,10 +25,10 @@ struct PillWidget: Widget {
             } minimal: {
                 PillFace(state: context.state)
             }
-            .widgetURL(claudeLink)
+            .widgetURL(chatLink)
         }
     }
 
     /// Clicking the pill goes to the app the chat runs in. Opening the app any other way shows the settings.
-    private var claudeLink: URL? { URL(string: "claudelive://claude") }
+    private var chatLink: URL? { URL(string: "omplive://chat") }
 }

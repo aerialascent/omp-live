@@ -2,7 +2,7 @@ import AppIntents
 import SwiftUI
 
 extension Color {
-    static let claude = Color(red: 0.85, green: 0.47, blue: 0.34)
+    static let omp = Color(red: 0.976, green: 0.451, blue: 0.086)
 }
 
 extension PillAttributes.ContentState {
@@ -16,7 +16,7 @@ extension PillAttributes.ContentState {
         }
     }
 
-    var accent: Color { look.mono ? .primary : .claude }
+    var accent: Color { look.mono ? .primary : .omp }
 
     var time: String { Self.clock(seconds) }
 
@@ -82,7 +82,7 @@ struct Dropdown: View {
 /// Opens the settings window. Laid out like the dashboard's lines, but quieter.
 struct SettingsRow: View {
     var body: some View {
-        Link(destination: URL(string: "claudelive://settings")!) {
+        Link(destination: URL(string: "omplive://settings")!) {
             HStack(spacing: 12) {
                 Image(systemName: "gearshape.fill").font(.system(size: 17, weight: .medium)).frame(width: 26, height: 26)
                 Text("Settings").font(.system(size: 15))
@@ -96,7 +96,7 @@ struct SettingsRow: View {
     }
 }
 
-/// What Claude is up to, one line each. The settings pick which lines show.
+/// What omp is up to, one line each. The settings pick which lines show.
 struct Dashboard: View {
     let state: PillAttributes.ContentState
     private let iconWidth: CGFloat = 26
@@ -126,7 +126,7 @@ struct Dashboard: View {
     @ViewBuilder private func content(of row: PillAttributes.Look.Row) -> some View {
         switch row {
         case .model:
-            self.row("Model", value: state.model.isEmpty ? "Claude" : state.model,
+            self.row("Model", value: state.model.isEmpty ? "omp" : state.model,
                      footer: state.look.effort ? state.effort : "") { Logo(state: state, size: 24) }
         case .tokens: self.row("Tokens", value: state.tokenCount) { symbol("dollarsign.circle.fill") }
         case .agents: self.row("Subagents", value: "\(state.agents)") { symbol("person.2.fill") }
@@ -217,7 +217,7 @@ struct Card: View {
                     }
                 }
             } else if state.phase == .question {
-                Text("Click to answer in Claude").font(.system(size: 15)).foregroundStyle(.secondary)
+                Text("Click to answer in omp").font(.system(size: 15)).foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -267,7 +267,7 @@ struct AnswerStyle: ViewModifier {
     }
 }
 
-/// The Claude logo. It never turns, it just breathes a little while working.
+/// The omp logo. It never turns, it just breathes a little while working.
 struct Logo: View {
     let state: PillAttributes.ContentState
     var size: CGFloat

@@ -1,9 +1,9 @@
 import AppKit
 import os
 
-/// Brings forward whatever the chat on the pill runs in: a terminal, an editor or the desktop app.
+/// Brings forward whatever the chat on the pill runs in: a terminal or an editor.
 @MainActor
-func openClaude(from pid: Int32) {
+func openChatApp(from pid: Int32) {
     if let app = owner(of: pid) {
         // Opening it works from the background, activate() on its own may be refused
         if let url = app.bundleURL, url.pathExtension == "app" {
@@ -11,10 +11,8 @@ func openClaude(from pid: Int32) {
         } else {
             app.activate()
         }
-    } else if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.anthropic.claudefordesktop") {
-        // tmux, ssh or an unknown process leads to no app
-        NSWorkspace.shared.openApplication(at: url, configuration: .init())
     } else {
+        // tmux, ssh or an unknown process leads to no app
         log.notice("Found no app to bring forward")
     }
 }

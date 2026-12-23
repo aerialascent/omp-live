@@ -4,7 +4,7 @@ import os
 /// Runs inside the widget when an answer button is clicked. A LiveActivityIntent would run in the app,
 /// but macOS never delivers those to an app that is only signed locally.
 struct AnswerIntent: AppIntent {
-    static let title: LocalizedStringResource = "Answer Claude"
+    static let title: LocalizedStringResource = "Answer omp"
     static let isDiscoverable = false
     static let send = -1
 
@@ -22,9 +22,9 @@ struct AnswerIntent: AppIntent {
     func perform() async throws -> some IntentResult {
         do {
             try Click(ask: ask, number: number, choice: choice).send()
-            Logger(subsystem: "dev.ascent.claudelive", category: "click").notice("click sent")
+            Logger(subsystem: "dev.ascent.omplive", category: "click").notice("click sent")
         } catch {
-            Logger(subsystem: "dev.ascent.claudelive", category: "click")
+            Logger(subsystem: "dev.ascent.omplive", category: "click")
                 .error("click failed: \(error.localizedDescription, privacy: .public)")
         }
         return .result()
@@ -41,7 +41,7 @@ struct Click: Codable {
     /// Config/Widget.entitlements lets it into this one folder.
     static let folder: URL = {
         let home = getpwuid(getuid()).map { String(cString: $0.pointee.pw_dir) } ?? NSHomeDirectory()
-        return URL(filePath: home).appending(path: "Library/Application Support/Claude Live/clicks")
+        return URL(filePath: home).appending(path: "Library/Application Support/OMP Live/clicks")
     }()
 
     func send() throws {

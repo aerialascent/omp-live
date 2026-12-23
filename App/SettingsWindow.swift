@@ -30,7 +30,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             tabs.addTabViewItem(tab)
         }
         let window = NSWindow(contentViewController: tabs)
-        window.title = "Claude Live Settings"
+        window.title = "OMP Live Settings"
         window.styleMask = [.titled, .closable, .miniaturizable]
         window.toolbarStyle = .preference
         window.isReleasedWhenClosed = false
@@ -45,7 +45,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     static func menu() -> NSMenu {
         let menu = NSMenu(), item = NSMenuItem(), app = NSMenu()
         app.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        app.addItem(withTitle: "Quit Claude Live", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.addItem(withTitle: "Quit OMP Live", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.submenu = app
         menu.addItem(item)
         return menu

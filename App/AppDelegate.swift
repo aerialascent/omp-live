@@ -8,7 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let settings = SettingsWindow()
     private let launched = Date()
     private var killSignal: DispatchSourceSignal?
-    private let quiet = CommandLine.arguments.contains("--quiet") // Started by the hook, not by you
+    private let quiet = CommandLine.arguments.contains("--quiet") // Started by omp, not by you
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         log.notice("Launched, activities enabled: \(ActivityAuthorizationInfo().areActivitiesEnabled)")
@@ -38,13 +38,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if pill.justRedrewAnswers {
             log.notice("Ignored it, that click was meant for an answer")
         } else {
-            openClaude(from: pill.shownPid)
+            openChatApp(from: pill.shownPid)
         }
     }
 
     /// Opened again from Spotlight, Finder or the Dock.
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        // Two hooks can start the app at the same moment, which looks like a reopen
+        // Two chats can start the app at the same moment, which looks like a reopen
         if quiet, Date().timeIntervalSince(launched) < 5 { return false }
         let sender = NSAppleEventManager.shared().currentAppleEvent?
             .attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value ?? 0
@@ -54,7 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let from = NSRunningApplication(processIdentifier: sender)?.bundleIdentifier ?? ""
         log.notice("Reopened by \(from, privacy: .public)")
         // The menu bar should send the link above, this is just in case it doesn't
-        if from == "com.apple.MenuBarAgent" { openClaude(from: pill.shownPid) } else { settings.show() }
+        if from == "com.apple.MenuBarAgent" { openChatApp(from: pill.shownPid) } else { settings.show() }
         return false
     }
 }

@@ -41,7 +41,7 @@ struct SettingsView: View {
                         .disabled(store.now == PillSettings())
                     Spacer()
                     // The license asks for credit where users can see it
-                    Link("Made by ascent", destination: URL(string: "https://github.com/aerialascent/claude-live")!)
+                    Link("Based on Claude Live by ascent", destination: URL(string: "https://github.com/aerialascent/claude-live")!)
                         .font(.caption)
                 }
                 .padding([.horizontal, .bottom], 20)
@@ -135,7 +135,7 @@ struct SettingsView: View {
             }
         }
         Section("Play a sound") {
-            Toggle("When Claude needs you", isOn: $store.now.soundWhenAsked)
+            Toggle("When omp needs you", isOn: $store.now.soundWhenAsked)
             Toggle("When it's done", isOn: $store.now.soundWhenDone)
         }
     }
@@ -146,7 +146,7 @@ struct SettingsView: View {
         Toggle(isOn: isOn) {
             HStack(spacing: 9) {
                 ZStack { icon() }
-                    .foregroundStyle(store.now.look.mono ? Color.primary : .claude)
+                    .foregroundStyle(store.now.look.mono ? Color.primary : .omp)
                     .frame(width: 22)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {

@@ -5,7 +5,7 @@ import os
 @MainActor
 final class PillController {
     private let home = FileManager.default
-        .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Claude Live")
+        .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "OMP Live")
     private var sessions: URL { home.appending(path: "sessions") }
     private var answers: URL { home.appending(path: "answers") }
 
@@ -13,15 +13,13 @@ final class PillController {
     private var timer: Timer?
     private var activity: Activity<PillAttributes>?
     private var shown: PillAttributes.ContentState?
-    private var counter: TokenCounter?
     private var frame = 0
     private var stopped = false
-    private var names = ChatNames()
     private var phases: [String: PillAttributes.Phase]?
     private var settings: PillSettings { SettingsStore.shared.now }
     private var busy = false
     private var again = false
-    // The Claude process of the chat on the pill, 0 when nothing is shown
+    // The omp process of the chat on the pill, 0 when nothing is shown
     private(set) var shownPid: Int32 = 0
     // After a failed start, how long to hold off and until when
     private var retryWait = 0.0
@@ -36,10 +34,6 @@ final class PillController {
         var done: Bool { picks.count >= questions.count }
         var halfway: Bool { !done && !(picks.isEmpty && picked.isEmpty) }
     }
-    // When each question's hook was first seen to have stopped waiting
-    private var settled: [String: Date] = [:]
-    // Permission requests whose command has been seen running
-    private var approved: Set<String> = []
     // Prompts and questions that were already there on the last look
     private var known: Set<String> = []
     // The last time the pill was surely on screen: it had just come up, or someone clicked an answer
@@ -109,52 +103,14 @@ final class PillController {
             guard let data = try? Data(contentsOf: file) else { continue }
             var decoded = try? JSONDecoder().decode(SessionRecord.self, from: data)
             if decoded?.phase == .done { decoded?.ttl = settings.doneSeconds }
-            // An unanswered reply stops asking after a while, but its subagents may not be done
-            if decoded?.isLapsed == true { decoded?.phase = .working; decoded?.ttl = 0 }
-            if var record = decoded, record.isLive, !isAbandoned(record) {
+            if var record = decoded, record.isLive {
                 record.session = file.deletingPathExtension().lastPathComponent
-                if record.idle, record.phase == .working, runningAgents(record.session) == 0 {
-                    // The last subagent finished. Claude often picks the work back up, if not it's done.
-                    let folder = sessions.appending(path: "\(record.session).agents")
-                    let ended = (try? folder.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-                    let quiet = Date().timeIntervalSince(ended ?? .distantPast)
-                    if settings.doneSeconds > 0, quiet > settings.doneSeconds + 3 { continue }
-                    if quiet > 3 { record.phase = .done }
-                }
-                if record.isSettled { record.phase = .working; record.ask = nil }
-                if isApproved(record) { record.phase = .working }
                 records.append(record)
             } else {
                 try? FileManager.default.removeItem(at: file)
-                try? FileManager.default.removeItem(at: file.deletingPathExtension().appendingPathExtension("agents"))
-            }
-        }
-        for folder in files where folder.pathExtension == "agents" {
-            let session = folder.deletingPathExtension().appendingPathExtension("json")
-            if !files.contains(where: { $0.lastPathComponent == session.lastPathComponent }) {
-                try? FileManager.default.removeItem(at: folder)
             }
         }
         return records
-    }
-
-    /// The hook stopped waiting and nothing has happened for 15 minutes. Counted from when that
-    /// was first seen, because a question can be old by the time it's answered.
-    private func isAbandoned(_ record: SessionRecord) -> Bool {
-        guard record.isSettled, let id = record.ask?.id else { return false }
-        let since = settled[id] ?? Date()
-        settled[id] = since
-        return since.timeIntervalSinceNow < -900
-    }
-
-    /// Claude says nothing when a command gets approved, only when it ends. A shell running it means yes.
-    private func isApproved(_ record: SessionRecord) -> Bool {
-        guard record.phase == .question, record.pid > 0, let command = record.command, !command.isEmpty else { return false }
-        let asked = record.asked ?? 0
-        let key = "\(record.session) \(asked) \(command)"
-        // Once seen it stays approved. The shell is gone a moment before Claude reports that it ended
-        if !approved.contains(key), isRunning(command: command, under: record.pid, since: asked) { approved.insert(key) }
-        return approved.contains(key)
     }
 
     private func rank(_ record: SessionRecord) -> Int {
@@ -165,7 +121,7 @@ final class PillController {
     private func threads(in records: [SessionRecord]) -> [PillAttributes.Thread] {
         records.sorted { (-rank($0), $0.start, $0.session) < (-rank($1), $1.start, $1.session) }.map {
             let seconds = $0.phase == .working ? max(0, Int(Date().timeIntervalSince1970 - $0.start)) : 0
-            return .init(name: names.name(for: $0.log), phase: $0.phase, seconds: seconds)
+            return .init(name: $0.name, phase: $0.phase, seconds: seconds)
         }
     }
 
@@ -195,45 +151,30 @@ final class PillController {
                                   text: String(question.text.prefix(300)), // macOS caps an update at 4 KB
                                   options: question.options.map { String($0.prefix(80)) }, multi: question.multi, picked: draft.picked)
             } else {
-                state.phase = .working // Answered, Claude is picking it up
+                state.phase = .working // Answered, omp is picking it up
             }
         }
         if state.phase == .working {
-            state.tokens = counter?.tokens ?? 0
-            if record.writing, let guess = counter?.guess(writingSince: record.updated), guess > 0 {
-                state.tokens += guess
-                state.guessing = true
-            }
-            state.model = counter?.model ?? ""
-            state.effort = counter?.effort ?? ""
+            state.tokens = record.tokens
+            state.guessing = record.guessing
+            state.model = record.model
+            state.effort = record.effort
+            state.agents = record.agents
             if settings.look.rows.contains(.threads) {
                 let all = threads(in: records)
                 state.threads = Array(all.prefix(5))
                 state.moreThreads = all.count - state.threads.count
             }
-            state.agents = runningAgents(record.session)
             state.seconds = max(0, Int(Date().timeIntervalSince1970 - record.start))
         }
         return state
-    }
-
-    /// A subagent touches its file whenever it does something. One that went quiet for 15 minutes is gone,
-    /// unless it's inside a tool: a long build can be silent for hours.
-    private func runningAgents(_ session: String) -> Int {
-        let folder = sessions.appending(path: "\(session).agents")
-        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        return files.count {
-            guard let date = try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else { return false }
-            let inTool = (try? Data(contentsOf: $0))?.starts(with: Data("tool".utf8)) == true
-            return date.timeIntervalSinceNow > (inTool ? -6 * 3600 : -900)
-        }
     }
 
     /// A new prompt or question in this chat, and the pill may be covered. The menu bar often has room for
     /// one Live Activity and the newest gets it, so music that starts later hides the pill.
     private func shouldComeBack(for record: SessionRecord, in records: [SessionRecord]) -> Bool {
         let prompt = { (record: SessionRecord) in "\(record.session) prompt \(record.start)" }
-        let question = { (record: SessionRecord) in "\(record.session) question \(record.asked ?? 0)" }
+        let question = { (record: SessionRecord) in "\(record.session) question \(record.asked)" }
         let old = known
         known = Set(records.map(prompt) + records.filter { $0.phase == .question }.map(question))
         switch record.phase {
@@ -245,11 +186,13 @@ final class PillController {
         return seenAt.timeIntervalSinceNow < -10
     }
 
+    /// The timer draws new numbers every second, so they aren't worth a redraw in between.
     /// A redraw can swallow the next click, and macOS shows a tick by itself. So new ticks alone
     /// wait until the clicking has stopped, and then get drawn in case the dropdown is opened again.
-    private func canWait(_ state: PillAttributes.ContentState) -> Bool {
-        var old = shown
-        old?.ask?.picked = state.ask?.picked ?? []
+    private func canWait(_ state: PillAttributes.ContentState, beat: Bool) -> Bool {
+        guard var old = shown else { return false }
+        if !beat, old.withoutNumbers == state.withoutNumbers { return true }
+        old.ask?.picked = state.ask?.picked ?? []
         return old == state && seenAt.timeIntervalSinceNow > -3
     }
 
@@ -284,14 +227,17 @@ final class PillController {
     private func sync(beat: Bool) async {
         let records = liveRecords()
         playSounds(for: records)
-        drafts = drafts.filter { draft in records.contains { $0.ask?.id == draft.key } }
+        for id in drafts.keys where !records.contains(where: { $0.ask?.id == id }) {
+            drafts[id] = nil
+            try? FileManager.default.removeItem(at: answers.appending(path: "\(id).json"))
+        }
         // A question beats working, working beats done. After that, the newest chat wins,
         // but a question someone is half way through answering stays up.
         let held = { (record: SessionRecord) in self.drafts[record.ask?.id ?? ""]?.halfway == true ? 1 : 0 }
         guard let record = records.max(by: { (rank($0), held($0), $0.updated) < (rank($1), held($1), $1.updated) }) else {
             timer?.invalidate(); timer = nil
             if let activity { await activity.end(nil, dismissalPolicy: .immediate); log.notice("Ended") }
-            activity = nil; shown = nil; counter = nil; shownPid = 0
+            activity = nil; shown = nil; shownPid = 0
             return
         }
         if timer == nil {
@@ -302,22 +248,12 @@ final class PillController {
         }
         if record.phase == .working, beat { frame += 1 }
 
-        // A question needs the count too, because a click can turn it into working at any moment
-        if record.phase == .working || record.ask != nil {
-            if counter?.log != record.log || counter?.from != record.from {
-                counter = TokenCounter(log: record.log, from: record.from, speed: counter?.speed ?? 114)
-            }
-            // Big logs are read away from the main thread. The app may have started closing meanwhile
-            counter = await counter?.read()
-            if stopped { return }
-        }
-
         shownPid = record.pid
         let comeBack = shouldComeBack(for: record, in: records)
         let state = contentState(for: record, in: records).fitted()
         let content = ActivityContent(state: state, staleDate: nil)
         if let activity, activity.activityState == .active, !comeBack {
-            guard state != shown, !canWait(state) else { return }
+            guard state != shown, !canWait(state, beat: beat) else { return }
             if shown?.ask != nil { redrawnAt = Date() }
             await activity.update(content)
         } else {
@@ -338,6 +274,18 @@ final class PillController {
         }
         if shown?.phase != state.phase { log.notice("Phase \(state.phase.rawValue, privacy: .public)") }
         shown = state
+    }
+}
+
+private extension PillAttributes.ContentState {
+    /// What's left when nothing but the counts and times is different.
+    var withoutNumbers: Self {
+        var state = self
+        state.tokens = 0
+        state.guessing = false
+        state.seconds = 0
+        for index in state.threads.indices { state.threads[index].seconds = 0 }
+        return state
     }
 }
 

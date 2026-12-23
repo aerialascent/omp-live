@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleURLTypes</key><array><dict>
-<key>CFBundleURLName</key><string>dev.ascent.claudelive</string>
-<key>CFBundleURLSchemes</key><array><string>claudelive</string></array>
+<key>CFBundleURLName</key><string>dev.ascent.omplive</string>
+<key>CFBundleURLSchemes</key><array><string>omplive</string></array>
 </dict></array>
 </dict></plist>

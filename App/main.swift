@@ -1,7 +1,7 @@
 import AppKit
 import os
 
-let log = Logger(subsystem: "dev.ascent.claudelive", category: "pill")
+let log = Logger(subsystem: "dev.ascent.omplive", category: "pill")
 
 let app = NSApplication.shared
 let delegate = MainActor.assumeIsolated { AppDelegate() }
