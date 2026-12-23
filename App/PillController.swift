@@ -36,6 +36,16 @@ final class PillController {
             self.questions = questions
             picked = ticked
         }
+        /// What the pill shows of the question that's up now.
+        func ask(_ id: String) -> PillAttributes.Ask? {
+            guard let question else { return nil }
+            let fits = (1...6).contains(question.options.count) // Otherwise it takes the box
+            return .init(id: id, number: answers.count, total: questions.count,
+                         text: question.text.short(300), // macOS caps an update at 4 KB
+                         options: fits ? question.options.map { $0.short(80) } : [],
+                         multi: fits && question.multi, picked: fits ? picked : [],
+                         typed: question.options.isEmpty, optional: question.optional, other: fits && question.other)
+        }
         var done: Bool { answers.count >= questions.count }
         var question: SessionRecord.Question? { done ? nil : questions[answers.count] }
         var halfway: Bool { !done && !(answers.isEmpty && Set(picked) == Set(ticked)) }
@@ -167,16 +177,8 @@ final class PillController {
         if let ask = record.ask, !ask.questions.isEmpty, settings.answersInPill || drafts[ask.id]?.answers.isEmpty == false {
             let draft = drafts[ask.id] ?? Draft(ask.questions)
             drafts[ask.id] = draft
-            if let question = draft.question {
-                let fits = question.fitsPill
-                state.ask = .init(id: ask.id, number: draft.answers.count, total: draft.questions.count,
-                                  text: question.text.short(300), // macOS caps an update at 4 KB
-                                  options: fits ? question.options.map { $0.short(80) } : [],
-                                  multi: fits && question.multi, picked: fits ? draft.picked : [],
-                                  typed: question.options.isEmpty, optional: question.optional, other: fits && question.other)
-            } else {
-                state.phase = .working // Answered, omp is picking it up
-            }
+            state.ask = draft.ask(ask.id)
+            if draft.done { state.phase = .working } // Answered, omp is picking it up
         }
         if state.phase == .working {
             state.tokens = record.tokens
@@ -245,23 +247,19 @@ final class PillController {
     func openBox(_ id: String) -> Bool {
         guard let record = liveRecords().first(where: { $0.ask?.id == id }), let ask = record.ask else { return false }
         let draft = drafts[id] ?? Draft(ask.questions)
-        guard let question = draft.question else { return false }
+        guard !draft.done else { return false }
         drafts[id] = draft
-        // If the options are on the pill, you came to type something else
-        showBox(draft, for: id, chat: record.name, options: !question.fitsPill)
+        showBox(draft, for: id, chat: record.name)
         return true
     }
 
-    private func showBox(_ draft: Draft, for id: String, chat: String, options: Bool) {
-        guard let question = draft.question else { return }
-        let number = draft.answers.count
-        box.show(.init(ask: id, number: number, total: draft.questions.count, question: question, picked: draft.picked, hasOptions: options),
-                 chat: chat, look: settings.look) { [weak self] answer in
-            guard let self, var draft = drafts[id], draft.answers.count == number else { return } // Sent already
-            // Without options in the box, the ticks on the pill count
-            draft.answers.append(options ? answer : Answer(picks: draft.picked.sorted(), text: answer.text))
+    private func showBox(_ draft: Draft, for id: String, chat: String) {
+        guard let question = draft.question, let ask = draft.ask(id) else { return }
+        box.show(.init(ask: ask, question: question, picked: draft.picked), chat: chat, look: settings.look) { [weak self] answer in
+            guard let self, var draft = drafts[id], draft.answers.count == ask.number else { return } // Sent already
+            draft.answers.append(answer)
             // It stays for the rest, or you'd have to open the pill again for each one
-            if draft.done { box.close() } else { showBox(draft, for: id, chat: chat, options: true) }
+            if draft.done { box.close() } else { showBox(draft, for: id, chat: chat) }
             keep(draft, for: id, from: "box")
         }
     }
@@ -289,12 +287,12 @@ final class PillController {
             try? FileManager.default.removeItem(at: answers.appending(path: "\(id).json"))
         }
         // Answered on the pill or in the terminal, or the chat was closed
-        if let open = box.item, drafts[open.ask]?.answers.count != open.number { box.close() }
+        if let open = box.item?.ask, drafts[open.id]?.answers.count != open.number { box.close() }
         // A question beats working, working beats done. After that, the newest chat wins,
         // but a question someone is half way through answering stays up.
         let held = { (record: SessionRecord) in
             guard let id = record.ask?.id else { return 0 }
-            return self.box.item?.ask == id || self.drafts[id]?.halfway == true ? 1 : 0
+            return self.box.item?.ask.id == id || self.drafts[id]?.halfway == true ? 1 : 0
         }
         guard let record = records.max(by: { (rank($0), held($0), $0.updated) < (rank($1), held($1), $1.updated) }) else {
             timer?.invalidate(); timer = nil
@@ -349,11 +347,6 @@ private extension PillAttributes.ContentState {
         for index in state.threads.indices { state.threads[index].seconds = 0 }
         return state
     }
-}
-
-private extension SessionRecord.Question {
-    /// Otherwise it takes the box.
-    var fitsPill: Bool { (1...6).contains(options.count) }
 }
 
 private extension String {

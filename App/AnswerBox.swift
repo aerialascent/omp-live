@@ -2,16 +2,13 @@ import AppKit
 import SwiftUI
 
 /// A tiny box for answers the pill can't take. Nobody can type in a Live Activity, and a long list doesn't fit.
-/// It opens where you clicked and has one question at a time.
+/// It opens where the dropdown was and looks just like it. One question at a time.
 @MainActor
 final class AnswerBox: NSObject, NSWindowDelegate {
     struct Item {
-        var ask: String
-        var number: Int
-        var total: Int
+        var ask: PillAttributes.Ask // What the pill shows of it
         var question: SessionRecord.Question
-        var picked: [Int]    // Ticked on the pill so far
-        var hasOptions: Bool // False if the pill already shows them, then this is just for typing
+        var picked: [Int]           // Ticked on the pill so far
     }
 
     private(set) var item: Item?
@@ -22,14 +19,16 @@ final class AnswerBox: NSObject, NSWindowDelegate {
     /// The next question takes the place of the one before it.
     func show(_ item: Item, chat: String, look: PillAttributes.Look, send: @escaping (Answer) -> Void) {
         // A second click keeps what you typed
-        if self.item?.ask != item.ask || self.item?.number != item.number {
+        if self.item?.ask.id != item.ask.id || self.item?.ask.number != item.ask.number {
             self.item = item
             entry = Entry(text: item.question.start, picks: Set(item.picked))
-            let field = AnswerField(item: item, look: look, entry: entry, send: send,
+            let state = PillAttributes.ContentState(phase: .question, frame: 0, ask: item.ask, look: look)
+            let dropdown = Dropdown.size(state)
+            let field = AnswerField(item: item, state: state, width: dropdown.width, entry: entry, send: send,
                                     cancel: { [weak self] in self?.close() },
                                     resize: { [weak self] in self?.fit($0) })
             let host = NSHostingView(rootView: field)
-            if let panel { Self.fill(panel, with: host) } else { open(host, options: item.hasOptions) }
+            if let panel { Self.fill(panel, with: host) } else { open(host, over: Self.find(dropdown, for: item.ask)) }
             panel?.title = chat // Not on screen, but VoiceOver says it
         }
         panel?.makeKeyAndOrderFront(nil)
@@ -38,34 +37,63 @@ final class AnswerBox: NSObject, NSWindowDelegate {
 
     func close() { panel?.close() }
 
-    private func open(_ host: NSHostingView<AnswerField>, options: Bool) {
-        let size = host.fittingSize
+    private func open(_ host: NSHostingView<AnswerField>, over dropdown: NSRect) {
         let panel = Self.make(host)
-        // The text field, or the first option, goes right below the mouse
-        let mouse = NSEvent.mouseLocation
-        let top = options ? mouse.y + 40 : mouse.y + size.height - 31
-        panel.setFrame(NSRect(x: mouse.x - size.width / 2, y: top - size.height, width: size.width, height: size.height), display: false)
+        panel.setFrame(dropdown, display: false)
         panel.delegate = self
         self.panel = panel
-        fit(size)
+        fit(host.fittingSize)
         // Clicking somewhere else closes it, unless you've started on an answer
         clicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             MainActor.assumeIsolated { if let self, !self.started { self.close() } }
         }
     }
 
+    /// Where the dropdown is on screen. It's still fading out when its link gets here, so its window can be found.
+    private static func find(_ size: CGSize, for ask: PillAttributes.Ask) -> NSRect {
+        let mouse = NSEvent.mouseLocation
+        let owners = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent").map(\.processIdentifier)
+        let window = frames(of: owners)
+            .filter { $0.contains(mouse) && $0.width > size.width - 3 && $0.height > size.height - 3 && $0.width < size.width + 200 }
+            .min { $0.width * $0.height < $1.width * $1.height }
+        let place = place(size, in: window, mouse: mouse, for: ask)
+        log.notice("Box at \(place.debugDescription, privacy: .public), dropdown's window \(window?.debugDescription ?? "not found", privacy: .public)")
+        return place
+    }
+
+    /// The window can have room around the dropdown. The click narrows it down, because it was on the button.
+    static func place(_ size: CGSize, in window: NSRect?, mouse: NSPoint, for ask: PillAttributes.Ask) -> NSRect {
+        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
+        let middle = window?.midX ?? mouse.x
+        let bottom = window.map { $0.midY - size.height / 2 } ?? (screen?.visibleFrame.maxY ?? mouse.y) - 6 - size.height
+        // From the dropdown's bottom edge to its button
+        let below: CGFloat = !ask.options.isEmpty ? 9 : ask.optional ? 40 : 14
+        return NSRect(x: middle - size.width / 2, y: max(mouse.y - below - 31, min(bottom, mouse.y - below)), width: size.width, height: size.height)
+    }
+
+    /// The windows these programs have on screen. The list counts from the top, windows from the bottom.
+    private static func frames(of owners: [pid_t]) -> [NSRect] {
+        let top = NSScreen.screens.first?.frame.maxY ?? 0
+        let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[CFString: Any]] ?? []
+        return windows.compactMap { window in
+            guard let owner = window[kCGWindowOwnerPID] as? pid_t, owners.contains(owner), let bounds = window[kCGWindowBounds] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
+            return NSRect(x: frame.minX, y: top - frame.maxY, width: frame.width, height: frame.height)
+        }
+    }
+
     private var started: Bool { item.map { entry.text != $0.question.start || entry.picks != Set($0.picked) } ?? false }
 
-    /// Grows downward, and never off the screen.
+    /// Grows downward from the middle, and never off the screen.
     private func fit(_ size: CGSize) {
         guard let panel, size.height > 0 else { return }
-        var frame = NSRect(x: panel.frame.minX, y: panel.frame.maxY - size.height, width: size.width, height: size.height)
+        var frame = NSRect(x: panel.frame.midX - size.width / 2, y: panel.frame.maxY - size.height, width: size.width, height: size.height)
         let middle = NSPoint(x: panel.frame.midX, y: panel.frame.midY)
         let screen = NSScreen.screens.first { $0.frame.contains(middle) }
             ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
-        if let space = screen?.visibleFrame.insetBy(dx: 8, dy: 8) {
+        if let space = screen?.visibleFrame.insetBy(dx: 5, dy: 5) {
             frame.origin.x = max(space.minX, min(frame.minX, space.maxX - frame.width))
-            frame.origin.y = min(max(space.minY, frame.minY), space.maxY - frame.height)
+            frame.origin.y = max(space.minY, frame.minY)
         }
         if frame != panel.frame { panel.setFrame(frame, display: true); panel.invalidateShadow() }
     }
@@ -74,11 +102,9 @@ final class AnswerBox: NSObject, NSWindowDelegate {
     /// this app active after a click on the pill, and your app gets the keyboard back by itself.
     static func make(_ host: NSHostingView<AnswerField>) -> Panel {
         let panel = Panel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        let back = NSVisualEffectView()
-        back.material = .popover
-        back.state = .active
-        back.maskImage = .rounded(AnswerField.corner)
-        panel.contentView = back
+        let glass = NSGlassEffectView() // What macOS puts behind the dropdown
+        glass.cornerRadius = 24
+        panel.contentView = glass
         fill(panel, with: host)
         panel.backgroundColor = .clear
         panel.isOpaque = false
@@ -93,12 +119,11 @@ final class AnswerBox: NSObject, NSWindowDelegate {
 
     /// A new view for each question, so nothing is left of the one before.
     private static func fill(_ panel: Panel, with host: NSHostingView<AnswerField>) {
-        guard let back = panel.contentView else { return }
-        back.subviews.forEach { $0.removeFromSuperview() }
+        guard let glass = panel.contentView as? NSGlassEffectView else { return }
         host.sizingOptions = [] // fit() does it, from the top
-        host.frame = back.bounds
+        host.frame = glass.bounds
         host.autoresizingMask = [.width, .height]
-        back.addSubview(host)
+        glass.contentView = host
         // SwiftUI only puts the cursor in the field when a window opens, not for the next question
         host.layoutSubtreeIfNeeded()
         if let field = host.firstField { panel.makeFirstResponder(field) }
@@ -133,33 +158,31 @@ private extension NSView {
     var firstField: NSView? { self is NSTextField || self is NSTextView ? self : subviews.lazy.compactMap(\.firstField).first }
 }
 
-private extension NSImage {
-    static func rounded(_ radius: CGFloat) -> NSImage {
-        let side = radius * 2 + 1
-        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            return true
-        }
-        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
-        image.resizingMode = .stretch
-        return image
+extension Dropdown {
+    static let scale: CGFloat = 0.8
+
+    /// How big macOS draws it: as wide as it likes to be, within limits, then shrunk.
+    static func size(_ state: PillAttributes.ContentState) -> CGSize {
+        let width = min(max(NSHostingView(rootView: Dropdown(state: state)).fittingSize.width, 260), 408)
+        let height = NSHostingView(rootView: Dropdown(state: state).frame(width: width)).fittingSize.height
+        return CGSize(width: width * scale, height: height * scale)
     }
 }
 
-/// One question and the field for it.
+/// The dropdown's question card, with a field where its button was.
 struct AnswerField: View {
-    static let corner: CGFloat = 18
-
     let item: AnswerBox.Item
-    let look: PillAttributes.Look
+    let state: PillAttributes.ContentState
+    let width: CGFloat
     @Bindable var entry: AnswerBox.Entry
     let send: (Answer) -> Void
     let cancel: () -> Void
     let resize: (CGSize) -> Void
     @FocusState private var focused: Bool
 
+    private let scale = Dropdown.scale
+    private var look: PillAttributes.Look { state.look }
     private var question: SessionRecord.Question { item.question }
-    private var list: Bool { item.hasOptions && !question.options.isEmpty }
     private var field: Bool { question.options.isEmpty || question.other }
 
     private var answer: Answer {
@@ -170,33 +193,47 @@ struct AnswerField: View {
     private var ready: Bool { answer != Answer() || question.optional && question.options.isEmpty }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 10) {
-                scrolling(150) {
-                    Text(question.text)
-                        .font(.system(size: 14, weight: .medium))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 16 * scale) {
+            CardHeader(state: state)
+            scrolling(168) {
+                Text(question.text)
+                    .font(.system(size: 16 * scale))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.trailing, -2) // So rounding can't start a new line
+            }
+            VStack(spacing: 8 * scale) {
+                if !question.options.isEmpty {
+                    // Half an option at the end shows there are more
+                    scrolling(item.ask.options.isEmpty ? 277 : .infinity) {
+                        VStack(spacing: 8 * scale) { ForEach(question.options.indices, id: \.self) { option($0) } }
+                    }
                 }
-                if item.total > 1 {
-                    Text("\(item.number + 1) of \(item.total)").font(.system(size: 12)).foregroundStyle(.secondary).monospacedDigit().padding(.top, 2)
+                if field { input }
+                if question.multi {
+                    Button(action: submit) {
+                        Text("Send").frame(maxWidth: .infinity).modifier(AnswerStyle(look: look, filled: true))
+                    }
+                    .buttonStyle(HoverStyle())
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!ready)
+                    .opacity(ready ? 1 : 0.5)
+                }
+                if question.optional {
+                    Button { send(Answer()) } label: { Text("Skip").modifier(QuietStyle()) }
+                        .buttonStyle(HoverStyle())
+                        .padding(.bottom, -7 * scale)
                 }
             }
-            .padding(.horizontal, 3)
-            if list {
-                scrolling(268) { // Half an option at the end shows there are more
-                    VStack(spacing: 5) { ForEach(question.options.indices, id: \.self) { option($0) } }
-                }
-            }
-            if field { input }
-            if list, question.multi || question.optional { footer }
         }
-        .padding(12)
-        .frame(width: 320)
+        .padding(.horizontal, 20 * scale)
+        .padding(.vertical, 18 * scale)
+        .frame(width: width)
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { resize($0) }
         .frame(maxHeight: .infinity, alignment: .top)
-        .overlay { RoundedRectangle(cornerRadius: Self.corner).strokeBorder(.primary.opacity(0.12)) }
+        .environment(\.scale, scale)
+        .tracking(-0.2) // Small text is normally spaced wider than text that was shrunk
         .tint(look.mono ? .primary : .ompViolet)
         .background { // Esc
             Button("", action: cancel).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true)
@@ -206,12 +243,12 @@ struct AnswerField: View {
 
     private func submit() { if ready { send(answer) } }
 
+    /// As big as the button it stands in for, until you type more than a line.
     private var input: some View {
-        let hint = !question.hint.isEmpty ? question.hint : list || item.question.other ? "Type your own" : question.optional ? "Optional" : "Type your answer"
-        return HStack(alignment: .bottom, spacing: 8) {
+        let hint = !question.hint.isEmpty ? question.hint : question.other ? "Type your own" : "Type your answer"
+        return HStack(alignment: .bottom, spacing: 6) {
             TextField("", text: $entry.text, prompt: Text(hint).foregroundStyle(.gray), axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(.system(size: 15))
                 .lineLimit(1...8)
                 .focused($focused)
                 .onSubmit(submit)
@@ -221,23 +258,24 @@ struct AnswerField: View {
                     return .handled
                 }
                 .accessibilityLabel(question.text)
-                .padding(.vertical, 2)
-            if !(list && question.multi) { // Then it has a Send button below
+            if !question.multi { // Then it has a Send button below
                 Button(action: submit) {
                     Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 21))
+                        .font(.system(size: 19))
                         .foregroundStyle(ready ? look.accent : AnyShapeStyle(.tertiary))
                 }
                 .buttonStyle(.plain)
                 .disabled(!ready)
                 .accessibilityLabel("Send")
+                .frame(width: 19, height: 15) // No taller than the text
+                .padding(.trailing, -5)
             }
         }
-        .padding(.leading, 11)
-        .padding(.trailing, 7)
-        .padding(.vertical, 7)
-        .background(.primary.opacity(0.06), in: .rect(cornerRadius: 11))
-        .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(focused ? look.accent : AnyShapeStyle(.primary.opacity(0.12)), lineWidth: 1.5) }
+        .modifier(AnswerStyle(look: look, filled: false))
+        .overlay {
+            RoundedRectangle(cornerRadius: AnswerStyle.corner * scale)
+                .strokeBorder(focused ? look.accent : AnyShapeStyle(.clear), lineWidth: 1.5)
+        }
         .help(question.long ? "Shift-Return starts a new line" : "")
     }
 
@@ -247,44 +285,10 @@ struct AnswerField: View {
         return Button {
             if question.multi { entry.picks.formSymmetricDifference([index]) } else { send(Answer(picks: [index])) }
         } label: {
-            HStack(spacing: 8) {
-                Text(question.options[index]).lineLimit(3).multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-                if question.multi {
-                    Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(on ? look.accent : AnyShapeStyle(.secondary))
-                }
-            }
-            .font(.system(size: 14))
-            .padding(.horizontal, 11)
-            .padding(.vertical, 7)
+            OptionRow(on: on, multi: question.multi, look: look) { Text(question.options[index]).lineLimit(4) }
         }
-        .buttonStyle(OptionButton())
+        .buttonStyle(HoverStyle())
         .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    private var footer: some View {
-        HStack {
-            if question.optional {
-                Button("Skip") { send(Answer()) }.buttonStyle(.plain).foregroundStyle(.secondary).padding(.leading, 3)
-            }
-            Spacer(minLength: 0)
-            if question.multi {
-                Button(action: submit) {
-                    Text("Send")
-                        .fontWeight(.medium)
-                        .foregroundStyle(look.mono ? AnyShapeStyle(.background) : AnyShapeStyle(.white))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 6)
-                        .background(look.accent, in: .capsule)
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut(.defaultAction)
-                .disabled(!ready)
-                .opacity(ready ? 1 : 0.4)
-            }
-        }
-        .font(.system(size: 14))
     }
 
     /// As tall as what's in it, up to a point.
@@ -296,13 +300,12 @@ struct AnswerField: View {
     }
 }
 
-private struct OptionButton: ButtonStyle {
+private struct HoverStyle: ButtonStyle {
     @State private var hovered = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(.primary.opacity(configuration.isPressed ? 0.2 : hovered ? 0.13 : 0.07), in: .rect(cornerRadius: 9))
-            .contentShape(.rect)
+            .opacity(configuration.isPressed ? 0.6 : hovered ? 0.8 : 1)
             .onHover { hovered = $0 }
     }
 }
