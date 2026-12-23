@@ -6,7 +6,9 @@ import os
 struct AnswerIntent: AppIntent {
     static let title: LocalizedStringResource = "Answer omp"
     static let isDiscoverable = false
+    // Choices that aren't one of the options
     static let send = -1
+    static let skip = -2
 
     @Parameter(title: "Question") var ask: String
     @Parameter(title: "Number") var number: Int

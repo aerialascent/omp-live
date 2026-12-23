@@ -54,13 +54,13 @@ Click the pill for the dropdown. It can show:
 - Running subagents
 - Your open chats, and which one needs you
 
-You can answer these right in the dropdown. omp shows them too, and whichever you answer first counts:
+You can answer these from the dropdown. omp shows them too, and whichever you answer first counts:
 
-- Multiple choice questions. If one also wants you to type something, answer it in omp
+- Questions. If you have to type the answer or the list is long, a button opens a small window for it
 - Plans that wait for your OK
 - Commands and edits that wait for your OK, if omp asks for those. This works in omp 19.8.4 but not in 19.2.1. Long ones have to be answered in omp, because the pill can't show all of what you'd be allowing
 
-Clicking the pill or the dropdown (not an answer or Settings) brings up the app omp runs in, like your terminal or editor. It brings the app forward, not a certain window or tab.
+Clicking the pill or the dropdown (not a button or Settings) brings up the app omp runs in, like your terminal or editor. It brings the app forward, not a certain window or tab.
 
 It only shows chats you have open in a terminal, not scripts that run omp in the background.
 

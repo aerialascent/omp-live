@@ -30,11 +30,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateLater
     }
 
-    /// A click on the pill.
+    /// A click on the pill, or on one of its buttons that need a window.
     func application(_ application: NSApplication, open urls: [URL]) {
-        log.notice("Opened a link: \(urls.first?.host() ?? "", privacy: .public)")
-        if urls.contains(where: { $0.host() == "settings" }) {
+        guard let url = urls.first else { return }
+        log.notice("Opened a link: \(url.host() ?? "", privacy: .public)")
+        if url.host() == "settings" {
             settings.show()
+        } else if url.host() == "answer", pill.openAnswers(url.lastPathComponent) {
+            log.notice("Opened the window for answers")
         } else if pill.justRedrewAnswers {
             log.notice("Ignored it, that click was meant for an answer")
         } else {

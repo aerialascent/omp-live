@@ -114,7 +114,7 @@ struct SettingsView: View {
 
     @ViewBuilder private var dropdown: some View {
         Section("This chat") {
-            line("Model", isOn: row(.model)) { Logo(state: .init(phase: .done, frame: 0, look: store.now.look), size: 17) }
+            line("Model", isOn: row(.model)) { Logo(state: .init(phase: .done, frame: 0, look: store.now.look), size: 14) }
             line("Effort", note: "Under the model name", isOn: $store.now.look.effort) { EmptyView() }
                 .disabled(!store.now.look.rows.contains(.model))
                 .opacity(store.now.look.rows.contains(.model) ? 1 : 0.5)
@@ -201,7 +201,7 @@ private struct Preview: View {
         var state = PillAttributes.ContentState(phase: .question, frame: 0, look: settings.look)
         if settings.answersInPill {
             state.ask = .init(id: "", number: 0, total: 1, text: "Which color should the button be?",
-                              options: ["Red", "Green", "Blue"], multi: false, picked: [])
+                              options: ["Red", "Green", "Blue"], multi: false, picked: [], typed: false, optional: false, other: false)
         }
         return state
     }

@@ -4,8 +4,14 @@ import Foundation
 struct SessionRecord: Decodable {
     struct Question: Decodable {
         var text: String
-        var options: [String]
+        var options: [String] // Empty if the answer has to be typed
         var multi: Bool
+        var picked: [Int]     // Options that are ticked from the start
+        var other: Bool       // You can also type an answer that isn't in the options
+        var optional: Bool    // Can be left empty
+        var start: String     // Text that's already in the field
+        var hint: String      // Gray text in the empty field
+        var long: Bool        // The field is for more than one line
     }
     struct Ask: Decodable {
         var id: String
@@ -28,11 +34,17 @@ struct SessionRecord: Decodable {
     var tokens: Int     // Written this turn
     var guessing: Bool  // Part of the tokens is an estimate, the reply is still being written
     var agents: Int     // Subagents at work
-    var ask: Ask?       // Only if it can be answered with a few buttons
+    var ask: Ask?       // Only if it can be answered from the pill or the window
     var asked: Double   // When the question on screen came up, 0 = there is none
 
     var isLive: Bool {
         if ttl > 0, Date().timeIntervalSince1970 - updated > ttl { return false }
         return kill(pid, 0) == 0 || errno != ESRCH
     }
+}
+
+/// The answer to one question. omp-live.js reads a list of these.
+struct Answer: Codable, Equatable {
+    var picks: [Int] = []
+    var text = "" // What was typed, on its own or as the "other" answer
 }

@@ -49,11 +49,16 @@ private func appBehind(_ pid: Int32) -> NSRunningApplication? {
     }
 }
 
+private func parent(of pid: Int32) -> Int32 { info(on: pid)?.kp_eproc.e_ppid ?? 0 }
+
+/// In seconds since 1970, 0 if there is no such process.
+func startTime(of pid: Int32) -> Double { Double(info(on: pid)?.kp_proc.p_un.__p_starttime.tv_sec ?? 0) }
+
 /// sysctl, since Terminal's login runs as root and proc_pidinfo can't read it.
-private func parent(of pid: Int32) -> Int32 {
+private func info(on pid: Int32) -> kinfo_proc? {
     var info = kinfo_proc()
     var size = MemoryLayout<kinfo_proc>.stride
     var query = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
-    guard sysctl(&query, 4, &info, &size, nil, 0) == 0, size > 0 else { return 0 }
-    return info.kp_eproc.e_ppid
+    guard sysctl(&query, 4, &info, &size, nil, 0) == 0, size > 0 else { return nil }
+    return info
 }

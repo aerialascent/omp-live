@@ -11,9 +11,12 @@ struct PillAttributes: ActivityAttributes {
         var number: Int
         var total: Int
         var text: String
-        var options: [String]
+        var options: [String] // Empty if it takes a window: the answer has to be typed, or there are too many options
         var multi: Bool
         var picked: [Int]
+        var typed: Bool       // The answer has to be typed
+        var optional: Bool    // Can be skipped
+        var other: Bool       // You can also type an answer that isn't in the options
     }
 
     /// One open chat.

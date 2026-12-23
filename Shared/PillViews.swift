@@ -53,12 +53,12 @@ struct PillFace: View {
     let state: PillAttributes.ContentState
 
     var body: some View {
-        HStack(spacing: 14) {
-            Logo(state: state, size: 19)
+        HStack(spacing: 15) {
+            Logo(state: state, size: 14)
             StatusMark(state: state, size: 16)
         }
-        .padding(.leading, 9)
-        .padding(.trailing, 13.5) // macOS adds its own margin on the left only
+        .padding(.leading, 11)
+        .padding(.trailing, 15.5) // macOS adds its own margin on the left only
     }
 }
 
@@ -127,7 +127,7 @@ struct Dashboard: View {
 
     var body: some View {
         VStack(spacing: 11) {
-            if rows.isEmpty { row("Working", value: "") { Logo(state: state, size: 24) } }
+            if rows.isEmpty { row("Working", value: "") { Logo(state: state, size: 17) } }
             ForEach(Array(rows.enumerated()), id: \.element) { index, row in
                 if index > 0 { Divider().padding(.leading, iconWidth + gap) }
                 content(of: row)
@@ -139,7 +139,7 @@ struct Dashboard: View {
         switch row {
         case .model:
             self.row("Model", value: state.model.isEmpty ? "omp" : state.model,
-                     footer: state.look.effort ? state.effort : "") { Logo(state: state, size: 24) }
+                     footer: state.look.effort ? state.effort : "") { Logo(state: state, size: 17) }
         case .tokens: self.row("Tokens", value: state.tokenCount) { symbol("dollarsign.circle.fill") }
         case .agents: self.row("Subagents", value: "\(state.agents)") { symbol("person.2.fill") }
         case .time: self.row("Time", value: state.time) { symbol("stopwatch.fill") }
@@ -202,11 +202,14 @@ struct Dashboard: View {
 /// Done, or a question with its answers.
 struct Card: View {
     let state: PillAttributes.ContentState
+    /// Lines the logo up with the icon in the Settings row, or with the answers if there are any.
+    private var column: CGFloat? { state.ask == nil ? 26 : nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 11) {
-                Logo(state: state, size: 28)
+            HStack(spacing: 12) {
+                Logo(state: state, size: 18)
+                    .frame(width: column, height: column)
                 Text(state.title).font(.system(size: 17, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 8)
                 StatusMark(state: state, size: 21)
@@ -214,8 +217,18 @@ struct Card: View {
             if let ask = state.ask {
                 Text(ask.text)
                     .font(.system(size: 16))
+                    .lineLimit(ask.options.isEmpty ? 6 : nil) // The window shows all of it
                     .fixedSize(horizontal: false, vertical: true)
                 VStack(spacing: 8) {
+                    if ask.options.isEmpty {
+                        // Nobody can type in a Live Activity, so the app opens a small window for it
+                        Link(destination: window(for: ask)) {
+                            Text(ask.typed ? "Type your answer" : "Choose an answer")
+                                .frame(maxWidth: .infinity)
+                                .modifier(AnswerStyle(look: state.look, filled: true))
+                        }
+                        .buttonStyle(.plain)
+                    }
                     ForEach(Array(ask.options.enumerated()), id: \.offset) { index, option in
                         Toggle(isOn: ask.picked.contains(index),
                                intent: AnswerIntent(ask: ask.id, number: ask.number, choice: index)) { Text(option) }
@@ -227,13 +240,30 @@ struct Card: View {
                                intent: AnswerIntent(ask: ask.id, number: ask.number, choice: AnswerIntent.send)) { Text("Send") }
                             .toggleStyle(SendStyle(look: state.look))
                     }
+                    let skip = ask.optional && (ask.multi || ask.options.isEmpty)
+                    if ask.other || skip {
+                        HStack(spacing: 0) {
+                            if ask.other {
+                                Link(destination: window(for: ask)) { Text("Type your own").modifier(QuietStyle()) }
+                                    .buttonStyle(.plain)
+                            }
+                            if skip {
+                                Toggle(isOn: false,
+                                       intent: AnswerIntent(ask: ask.id, number: ask.number, choice: AnswerIntent.skip)) { Text("Skip") }
+                                    .toggleStyle(SkipStyle())
+                            }
+                        }
+                        .padding(.bottom, -7) // The dropdown's edge already leaves room below
+                    }
                 }
             } else if state.phase == .question {
-                Text("Click to answer in omp").font(.system(size: 15)).foregroundStyle(.secondary)
+                Text("Click to answer in omp").font(.system(size: 15)).foregroundStyle(.secondary).padding(.leading, 38)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+
+    private func window(for ask: PillAttributes.Ask) -> URL { URL(string: "omplive://answer")!.appending(path: ask.id) }
 }
 
 /// One answer. These are toggles because macOS flips a toggle the moment it's clicked,
@@ -261,6 +291,24 @@ struct SendStyle: ToggleStyle {
             .frame(maxWidth: .infinity)
             .modifier(AnswerStyle(look: look, filled: true))
             .opacity(configuration.isOn ? 0.5 : 1)
+    }
+}
+
+struct SkipStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.modifier(QuietStyle()).opacity(configuration.isOn ? 0.5 : 1)
+    }
+}
+
+/// Just the word, so it doesn't compete with the buttons above it.
+struct QuietStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .font(.system(size: 14))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 7)
+            .contentShape(.rect)
     }
 }
 

@@ -25,15 +25,30 @@ final class PillController {
     private var retryWait = 0.0
     private var retryAt = Date.distantPast
 
-    // Answers picked so far, by question id, because two chats can be asking at once
+    // Answers so far, by question id, because two chats can be asking at once
     private var drafts: [String: Draft] = [:]
     private struct Draft {
-        var questions: [SessionRecord.Question]
-        var picks: [[Int]] = []
-        var picked: [Int] = []
-        var done: Bool { picks.count >= questions.count }
-        var halfway: Bool { !done && !(picks.isEmpty && picked.isEmpty) }
+        let questions: [SessionRecord.Question]
+        var answers: [Answer] = [] { didSet { picked = ticked } }
+        var picked: [Int] = [] // Of the question that's up now
+
+        init(_ questions: [SessionRecord.Question]) {
+            self.questions = questions
+            picked = ticked
+        }
+        var done: Bool { answers.count >= questions.count }
+        var question: SessionRecord.Question? { done ? nil : questions[answers.count] }
+        var halfway: Bool { !done && !(answers.isEmpty && Set(picked) == Set(ticked)) }
+        /// Boxes can be ticked from the start. So can a single choice, but that one still takes a click.
+        private var ticked: [Int] { question.map { $0.multi ? $0.picked : [] } ?? [] }
+        /// The answers so far, and what the form starts with for the rest.
+        var all: [Answer] {
+            var all = answers + questions.dropFirst(answers.count).map { Answer(picks: $0.picked, text: $0.start) }
+            if question?.multi == true { all[answers.count].picks = picked.sorted() }
+            return all
+        }
     }
+    private let window = AnswerWindow()
     // Prompts and questions that were already there on the last look
     private var known: Set<String> = []
     // The last time the pill was surely on screen: it had just come up, or someone clicked an answer
@@ -95,15 +110,28 @@ final class PillController {
         }
     }
 
+    /// An omp that was already open during an update still writes its questions the old way.
+    /// Those show without buttons.
+    private func read(_ data: Data) -> SessionRecord? {
+        if let record = try? JSONDecoder().decode(SessionRecord.self, from: data) { return record }
+        guard var old = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        old["ask"] = nil
+        return (try? JSONSerialization.data(withJSONObject: old))
+            .flatMap { try? JSONDecoder().decode(SessionRecord.self, from: $0) }
+    }
+
     /// Every open chat that has something to show.
     private func liveRecords() -> [SessionRecord] {
         let files = (try? FileManager.default.contentsOfDirectory(at: sessions, includingPropertiesForKeys: nil)) ?? []
         var records: [SessionRecord] = []
         for file in files where file.pathExtension == "json" {
             guard let data = try? Data(contentsOf: file) else { continue }
-            var decoded = try? JSONDecoder().decode(SessionRecord.self, from: data)
-            if decoded?.phase == .done { decoded?.ttl = settings.doneSeconds }
-            if var record = decoded, record.isLive {
+            var found = read(data)
+            // Nothing came up, so nothing is waiting. An omp from before an update says this for a reply that ends in "?"
+            if found?.phase == .question, found?.asked == 0 { found?.phase = .done }
+            if found?.phase == .done { found?.ttl = settings.doneSeconds }
+            // If omp crashed or the Mac restarted, another process can have its number by now
+            if var record = found, record.isLive, startTime(of: record.pid) < record.updated + 60 {
                 record.session = file.deletingPathExtension().lastPathComponent
                 records.append(record)
             } else {
@@ -142,14 +170,16 @@ final class PillController {
 
     private func contentState(for record: SessionRecord, in records: [SessionRecord]) -> PillAttributes.ContentState {
         var state = PillAttributes.ContentState(phase: record.phase, frame: frame, look: settings.look)
-        if let ask = record.ask, settings.answersInPill || drafts[ask.id]?.picks.isEmpty == false {
-            let draft = drafts[ask.id] ?? Draft(questions: ask.questions)
+        if let ask = record.ask, !ask.questions.isEmpty, settings.answersInPill || drafts[ask.id]?.answers.isEmpty == false {
+            let draft = drafts[ask.id] ?? Draft(ask.questions)
             drafts[ask.id] = draft
-            if !draft.done {
-                let question = draft.questions[draft.picks.count]
-                state.ask = .init(id: ask.id, number: draft.picks.count, total: draft.questions.count,
-                                  text: String(question.text.prefix(300)), // macOS caps an update at 4 KB
-                                  options: question.options.map { String($0.prefix(80)) }, multi: question.multi, picked: draft.picked)
+            if let question = draft.question {
+                let fits = (1...6).contains(question.options.count) // Otherwise it takes the window
+                state.ask = .init(id: ask.id, number: draft.answers.count, total: draft.questions.count,
+                                  text: question.text.short(300), // macOS caps an update at 4 KB
+                                  options: fits ? question.options.map { $0.short(80) } : [],
+                                  multi: fits && question.multi, picked: fits ? draft.picked : [],
+                                  typed: question.options.isEmpty, optional: question.optional, other: fits && question.other)
             } else {
                 state.phase = .working // Answered, omp is picking it up
             }
@@ -198,26 +228,49 @@ final class PillController {
 
     private func answer(ask: String, number: Int, choice: Int) {
         // Ignore a second click on a question that has already moved on
-        guard var draft = drafts[ask], number == draft.picks.count, !draft.done else { return }
-        let question = draft.questions[number]
-        if choice == AnswerIntent.send {
+        guard var draft = drafts[ask], number == draft.answers.count, let question = draft.question else { return }
+        if choice == AnswerIntent.skip {
+            guard question.optional else { return }
+            draft.answers.append(Answer(text: question.options.isEmpty ? question.start : ""))
+        } else if choice == AnswerIntent.send {
+            // A click on a box can get lost, so nothing picked never counts as an answer. That's what Skip is for
             guard question.multi, !draft.picked.isEmpty else { return }
-            draft.picks.append(draft.picked.sorted())
-            draft.picked = []
+            draft.answers.append(Answer(picks: draft.picked.sorted()))
         } else {
             guard question.options.indices.contains(choice) else { return }
             if question.multi {
                 if let index = draft.picked.firstIndex(of: choice) { draft.picked.remove(at: index) } else { draft.picked.append(choice) }
             } else {
-                draft.picks.append([choice])
+                draft.answers.append(Answer(picks: [choice]))
             }
         }
+        keep(draft, for: ask, from: "pill")
+    }
+
+    /// Opens a window with all the questions, for answers that don't fit on the pill.
+    /// False if nothing is waiting for them anymore.
+    func openAnswers(_ id: String) -> Bool {
+        guard let record = liveRecords().first(where: { $0.ask?.id == id }), let ask = record.ask else { return false }
+        let draft = drafts[id] ?? Draft(ask.questions)
+        if draft.done { return false }
+        drafts[id] = draft
+        window.show(ask, chat: record.name, answers: draft.all, look: settings.look) { [weak self] answers in
+            guard let self, var draft = drafts[id], !draft.done else { return }
+            draft.answers = answers
+            keep(draft, for: id, from: "window")
+        }
+        return true
+    }
+
+    /// Once every question has an answer, omp gets them.
+    private func keep(_ draft: Draft, for ask: String, from place: String) {
         drafts[ask] = draft
         if draft.done {
             do {
-                try JSONEncoder().encode(draft.picks).write(to: answers.appending(path: "\(ask).json"), options: .atomic)
-                log.notice("Answered from the pill")
+                try JSONEncoder().encode(draft.answers).write(to: answers.appending(path: "\(ask).json"), options: .atomic)
+                log.notice("Answered from the \(place, privacy: .public)")
             } catch {
+                drafts[ask] = nil // Ask again, omp is still waiting
                 log.error("Could not save the answer: \(error.localizedDescription, privacy: .public)")
             }
         }
@@ -231,9 +284,14 @@ final class PillController {
             drafts[id] = nil
             try? FileManager.default.removeItem(at: answers.appending(path: "\(id).json"))
         }
+        // Answered on the pill or in the terminal, or the chat was closed
+        if let open = window.ask, drafts[open]?.done != false { window.close() }
         // A question beats working, working beats done. After that, the newest chat wins,
         // but a question someone is half way through answering stays up.
-        let held = { (record: SessionRecord) in self.drafts[record.ask?.id ?? ""]?.halfway == true ? 1 : 0 }
+        let held = { (record: SessionRecord) in
+            guard let id = record.ask?.id else { return 0 }
+            return self.window.ask == id || self.drafts[id]?.halfway == true ? 1 : 0
+        }
         guard let record = records.max(by: { (rank($0), held($0), $0.updated) < (rank($1), held($1), $1.updated) }) else {
             timer?.invalidate(); timer = nil
             if let activity { await activity.end(nil, dismissalPolicy: .immediate); log.notice("Ended") }
@@ -287,6 +345,11 @@ private extension PillAttributes.ContentState {
         for index in state.threads.indices { state.threads[index].seconds = 0 }
         return state
     }
+}
+
+private extension String {
+    /// Never cut without showing it.
+    func short(_ most: Int) -> String { count > most ? prefix(most - 1) + "…" : self }
 }
 
 /// macOS only lets an app start a Live Activity while one of its windows is on screen.

@@ -49,8 +49,7 @@ function save() {
 	const record = {
 		phase,
 		updated,
-		// Seconds it stays up, 0 = until something changes. A reply that ends in a question stops asking after a while
-		ttl: open || phase === "working" ? 0 : phase === "done" ? 30 : 600,
+		ttl: phase === "done" ? 30 : 0, // Seconds it stays up, 0 = until something changes
 		pid: process.pid,
 		start: turn?.start ?? open.asked,
 		name: plain(main?.ctx.sessionManager.getSessionName?.() || prompt, 48) || "New chat",
@@ -65,6 +64,13 @@ function save() {
 	mkdirSync(sessions, { recursive: true, mode: 0o700 });
 	writeFileSync(`${file}.new`, JSON.stringify(record), { mode: 0o600 });
 	renameSync(`${file}.new`, file); // In one go, so the app never reads half a file
+}
+
+/** omp answers some questions by itself, or goes straight on with something else. That shouldn't flash by. */
+function saveSoon() {
+	clearTimeout(later);
+	later = setTimeout(safely(save), 200);
+	later.unref?.();
 }
 
 function clear() {
@@ -98,10 +104,10 @@ function begin() {
 	turn = { phase: "working", start: now(), tokens: 0, letters: 0, counted: 0, resting: false };
 }
 
-function finish(phase) {
+function finish() {
 	clearTimeout(quiet);
 	if (!turn) return;
-	turn.phase = phase;
+	turn.phase = "done";
 	turn.resting = false;
 	save();
 }
@@ -110,18 +116,32 @@ function finish(phase) {
 function rest() {
 	clearTimeout(quiet);
 	if (!turn?.resting || agents.size) return;
-	quiet = setTimeout(safely(() => turn?.resting && !agents.size && finish("done")), 3000);
+	quiet = setTimeout(safely(() => turn?.resting && !agents.size && finish()), 3000);
 	quiet.unref?.();
 }
 
-/** Puts a question on the pill. "answer" gets the picks and returns false if omp didn't take them. */
+const newId = () => `${process.pid}-${Date.now()}-${++count}`;
+
+/** All the app wants to know about a question. It counts on every part being there. */
+const question = known => ({
+	text: "", options: [], multi: false, picked: [], other: false, optional: false, start: "", hint: "", long: false, ...known,
+});
+
+/**
+ * Puts questions on the pill, or just that omp waits for you if "ask" is empty. "answer" gets what the app
+ * sent back. It returns false if omp didn't take it, or a list of questions to ask again.
+ */
 function wait(key, ask, answer) {
-	waiting.push({ key, id: `${process.pid}-${Date.now()}-${++count}`, ask, answer, asked: now() });
-	save();
+	waiting.push({ key, id: newId(), ask, answer, asked: now() });
+	saveSoon();
 	if (clicks || !ask) return;
 	clicks = setInterval(safely(look), 200);
 	clicks.unref?.();
 }
+
+/** Asks for one of a few choices. Each has a label and what omp calls it. */
+const choose = (key, text, choices, take) => wait(key, [question({ text, options: choices.map(([label]) => label) })],
+	([{ picks }]) => picks.length === 1 && take(choices[picks[0]][1]));
 
 function settle(key) {
 	const item = waiting.find(item => item.key === key);
@@ -129,26 +149,29 @@ function settle(key) {
 	waiting = waiting.filter(other => other !== item);
 	if (!waiting.some(item => item.ask)) { clearInterval(clicks); clicks = undefined; }
 	rmSync(join(answers, `${item.id}.json`), { force: true });
-	save();
+	saveSoon();
 }
 
-/** The app saves the answer to a question as a list of picks for each part of it. */
+/** The app saves an answer as a list with { picks, text } for each question. */
 function look() {
+	const fits = (reply, asked) => typeof reply.text === "string" && (asked.multi || reply.picks.length <= 1)
+		&& reply.picks.every(pick => typeof asked.options[pick] === "string");
 	for (const item of [...waiting]) {
 		const path = join(answers, `${item.id}.json`);
 		if (!item.ask || !existsSync(path)) continue;
-		let picks;
-		try { picks = JSON.parse(readFileSync(path, "utf8")); } catch {}
-		const fits = Array.isArray(picks) && picks.length === item.ask.length && picks.every((list, index) =>
-			Array.isArray(list) && list.length > 0 && list.every(pick => typeof item.ask[index].options[pick] === "string"));
-		if (fits && item.answer(picks) !== false) {
+		let next = false;
+		try {
+			const replies = JSON.parse(readFileSync(path, "utf8"));
+			if (replies.length === item.ask.length && replies.every((reply, index) => fits(reply, item.ask[index]))) next = item.answer(replies);
+		} catch {}
+		rmSync(path, { force: true });
+		if (next !== false && !Array.isArray(next)) {
 			settle(item.key);
-		} else {
-			// Leave it to the terminal
-			item.ask = null;
-			rmSync(path, { force: true });
-			save();
+			continue;
 		}
+		// Ask again, or leave it to the terminal if the answer made no sense
+		Object.assign(item, { ask: next || null, id: newId(), asked: now() });
+		save();
 	}
 }
 
@@ -157,73 +180,149 @@ const safely = run => (...args) => {
 	try { run(...args); } catch {}
 };
 
-/** Lets the pill answer omp's forms. Whoever is first wins, and the other one closes. */
-function shareForms(ui) {
+/** Has the pill join in when omp opens something in the terminal that waits for you. */
+function shareDialogs(ui) {
 	const shared = Object.hasOwn(ui, "formDialog") ? ui : Object.getPrototypeOf(ui);
-	const real = shared?.formDialog;
-	if (typeof real !== "function" || real.sharedWithPill) return;
-	shared.formDialog = function (html, options) {
-		const stop = new AbortController();
-		const signal = options?.signal ? AbortSignal.any([options.signal, stop.signal]) : stop.signal;
-		const inTerminal = real.call(this, html, { ...options, signal });
-		const key = Symbol("form");
-		let over = false;
-		const inPill = new Promise(done => {
-			formQuestions(html).catch(() => undefined).then(safely(form => {
-				if (!over) wait(key, form?.ask ?? null, picks => done({ data: form.data(picks) }));
-			}));
-		});
-		const end = safely(() => { over = true; settle(key); });
-		return Promise.race([inTerminal, inPill]).then(
-			answer => { end(); stop.abort(); inTerminal.catch(() => {}); return answer; },
-			error => { end(); throw error; },
-		);
+	const change = (name, wrap) => {
+		const real = Object.getOwnPropertyDescriptor(shared, name)?.value;
+		if (typeof real === "function" && !real.sharedWithPill) shared[name] = Object.assign(wrap(real), { sharedWithPill: true });
 	};
-	shared.formDialog.sharedWithPill = true;
+	for (const name of ["formDialog", "declinableFormDialog"]) change(name, shareForm); // The second is for MCP servers, since omp 19.8
+	for (const name of ["select", "searchSelect", "confirm", "input", "editor", "askDialog"]) change(name, showDialog);
 }
 
-/** Turns a form into questions for the pill, if all of it can be answered with a few buttons. */
+/** Lets the pill answer a form too. Whoever is first wins, and the other one closes. */
+const shareForm = real => function (html, options) {
+	const stop = new AbortController();
+	const signal = options?.signal ? AbortSignal.any([options.signal, stop.signal]) : stop.signal;
+	const inTerminal = real.call(this, html, { ...options, signal });
+	const key = Symbol("form");
+	let over = false;
+	const inPill = new Promise(done => {
+		formQuestions(html).catch(() => undefined).then(safely(form => {
+			if (over) return;
+			wait(key, form?.ask ?? null, replies => {
+				const again = form.take(replies);
+				if (again.length) return again;
+				done({ data: form.data });
+			});
+		}));
+	});
+	const end = safely(() => { over = true; settle(key); });
+	return Promise.race([inTerminal, inPill]).then(
+		answer => { end(); stop.abort(); inTerminal.catch(() => {}); return answer; },
+		error => { end(); throw error; },
+	);
+};
+
+/** Other dialogs only have an answer in the terminal, so the pill just says that omp waits for you. */
+const showDialog = real => function (...args) {
+	const answer = real.apply(this, args);
+	if (turn?.phase !== "working") return answer; // You opened it yourself
+	const key = Symbol("dialog");
+	const end = safely(() => settle(key));
+	safely(wait)(key, null);
+	Promise.resolve(answer).then(end, end);
+	return answer;
+};
+
+/** Turns a form into questions, or nothing if you'd have to see the form itself to answer it. */
 async function formQuestions(html) {
 	const { parseHtmlForm, spansText } = await import("@oh-my-pi/pi-coding-agent/tools/html-form/parse");
-	const { choiceValue, defaultFormData, fieldQuestions } = await import("@oh-my-pi/pi-coding-agent/tools/html-form/data");
+	const {
+		cardContext, cardQuestion, choiceValue, defaultFormData, fieldContexts, fieldError, fieldQuestions, formContext, textValue,
+	} = await import("@oh-my-pi/pi-coding-agent/tools/html-form/data");
 	const form = parseHtmlForm(html);
-	const fields = form.fields.filter(field => field.name);
-	const easy = field => field.kind === "choice" && field.options.length > 0 && field.options.length <= 6
-		&& !field.options.some(option => option.disabled);
-	if (!fields.length || fields.length > 6 || form.cards?.length || !fields.every(easy)) return;
+	const cards = (form.cards ?? []).filter(card => card.name); // Only since omp 19.8
+	const fields = form.fields.filter(field => field.name && (field.kind === "text" || field.options.some(option => !option.disabled)));
+	const drawn = block => ["image", "svg", "mermaid"].includes(block.kind);
+	if ([...form.sections, ...cards].some(part => part.blocks.some(drawn))) return;
+	if (fields.some(field => field.type === "password")) return; // Answers go through a file
+	if (!fields.length === !cards.length) return; // Nothing to answer, or a mix omp doesn't have either
 
 	const titles = fieldQuestions(form);
-	const single = field => field.multi && field.options.length === 1;
-	const ask = fields.map(field => {
-		const text = plain(titles.get(field) || field.name, 300);
-		const options = field.options.map((option, index) => plain(spansText(option.label) || option.value, 80) || `${index + 1}`);
-		if (!single(field)) return { text, options, multi: field.multi };
-		// One lonely checkbox is a yes or no question
-		return { text: text === options[0] ? text : `${text}: ${options[0]}`, options: ["Yes", "No"], multi: false };
-	});
-	const data = picks => {
-		const all = defaultFormData(form);
-		fields.forEach((field, index) => {
-			const ticked = single(field) ? (picks[index][0] === 0 ? [0] : []) : picks[index];
-			const value = choiceValue(field, new Set(ticked));
-			if (value === undefined) delete all[field.name];
-			else all[field.name] = value;
-		});
-		return all;
+	const contexts = fieldContexts(form);
+	const fromField = field => {
+		const known = {
+			name: field.name,
+			title: plain(titles.get(field) || field.name, 240),
+			context: contexts.get(field) ?? "",
+			wrong: value => fieldError(field, value),
+		};
+		if (field.kind === "text") {
+			return {
+				...known,
+				ask: { optional: !field.required, start: field.value, hint: plain(field.placeholder, 200), long: field.multiline },
+				value: ({ text }) => textValue(field, field.multiline ? text : text.replace(/\s*\n\s*/g, " ")),
+			};
+		}
+		// The app only gets the options you can pick, so they need their own numbers there
+		const open = field.options.map((_, index) => index).filter(index => !field.options[index].disabled);
+		const options = open.map(index => plain(spansText(field.options[index].label) || field.options[index].value, 200) || `${index + 1}`);
+		const ticked = options.map((_, pick) => pick).filter(pick => field.options[open[pick]].checked);
+		if (field.multi && field.options.length === 1) {
+			// One lonely checkbox is a yes or no question
+			return {
+				...known,
+				title: known.title === options[0] ? known.title : `${known.title}: ${options[0]}`,
+				ask: { options: ["Yes", "No"], picked: [ticked.length ? 0 : 1] },
+				value: ({ picks }) => choiceValue(field, new Set(picks[0] === 0 ? [0] : [])),
+			};
+		}
+		return {
+			...known,
+			ask: { options, multi: field.multi, picked: field.multi ? ticked : ticked.slice(-1), other: field.other, optional: !field.required },
+			value: ({ picks, text }) => choiceValue(field, new Set(picks.map(pick => open[pick])), text),
+		};
 	};
-	return { ask, data };
+	const fromCard = (card, index) => ({
+		name: card.name,
+		title: plain(cardQuestion(card), 240),
+		context: [index ? "" : formContext(form).join("\n\n"), cardContext(card)].filter(Boolean).join("\n\n"),
+		ask: { options: [plain(card.yes, 200), plain(card.no, 200)], optional: true },
+		value: ({ picks }) => [true, false][picks[0]],
+		wrong: () => undefined,
+	});
+
+	let parts = [...fields.map(fromField), ...cards.map(fromCard)];
+	const data = defaultFormData(form);
+	const asked = ({ title, context, ask }) => question({ ...ask, text: withContext(context, title) });
+	/** Keeps the good answers and returns what has to be asked again, with the reason. */
+	const take = replies => {
+		const again = [];
+		parts = parts.filter((part, index) => {
+			const value = part.value(replies[index]);
+			const reason = part.wrong(value);
+			if (reason) {
+				again.push(asked({ ...part, title: `${reason}. ${part.title}`, ask: { ...part.ask, picked: replies[index].picks, start: replies[index].text } }));
+			} else if (value === undefined) delete data[part.name];
+			else data[part.name] = value;
+			return reason;
+		});
+		return again;
+	};
+	const ask = parts.map(asked);
+	if (JSON.stringify(ask).length <= 50_000) return { ask, data, take }; // The app reads it again on every change
+}
+
+/** The text around a question can matter for the answer. The pill has room for 300 letters. */
+function withContext(context, title) {
+	const room = 298 - title.length;
+	const note = "… (more in the terminal)";
+	const start = context.length > room ? context.slice(0, Math.max(0, room - note.length)).trim() + note : context;
+	return start ? `${start}\n\n${title}` : title;
 }
 
 /** Yes or no to a command or edit. Only with buttons if all of what you'd allow fits on the pill. */
 function approval(event, ctx) {
+	if (ctx.hasUI === false) return; // Subagents can't ask, omp says no for you
 	const id = event.approvalId ?? event.toolCallId;
 	const text = event.prompt?.full ?? "";
 	const whole = text && text.length <= 280 && (!event.prompt.shellCommand || text.includes(event.prompt.shellCommand));
 	if (!event.answerable || !whole || typeof ctx.resolveToolApproval !== "function") return wait(id, null);
 	const choices = [["Approve", "once"], ["Deny", "deny"]];
 	if (event.prompt.session) choices.splice(1, 0, [plain(event.prompt.session, 80), "session"]);
-	wait(id, [{ text, options: choices.map(choice => choice[0]), multi: false }],
-		picks => ctx.resolveToolApproval(id, choices[picks[0][0]][1]));
+	choose(id, text, choices, choice => ctx.resolveToolApproval(id, choice));
 }
 
 function planReview(event, ctx) {
@@ -232,8 +331,8 @@ function planReview(event, ctx) {
 	// Changing the plan takes words, and saving it leaves the question open
 	const choices = (event.options ?? []).filter(option => !option.disabled && option.id !== "refine" && option.id !== "save");
 	if (!choices.length || typeof ctx.resolvePlanReview !== "function") return wait(id, null);
-	wait(id, [{ text: `The plan is ready: ${plain(event.title, 200)}`, options: choices.map(option => plain(option.label, 80)), multi: false }],
-		picks => ctx.resolvePlanReview(id, choices[picks[0][0]].id));
+	choose(id, `The plan is ready: ${plain(event.title, 200)}`, choices.map(option => [plain(option.label, 80), option.id]),
+		choice => ctx.resolvePlanReview(id, choice));
 }
 
 export default function (pi) {
@@ -245,12 +344,12 @@ export default function (pi) {
 		if (!sub) main = { pi, ctx };
 		if (main) run(data, ctx, sub);
 	}));
-	const reset = () => { turn = undefined; waiting = []; agents.clear(); clearTimeout(quiet); clearInterval(clicks); clicks = undefined; clear(); };
+	const reset = () => { turn = undefined; waiting = []; agents.clear(); clearTimeout(quiet); clearInterval(clicks); clicks = undefined; saveSoon(); };
 
-	on("session_start", (_, ctx, sub) => { if (!sub) shareForms(ctx.ui); });
+	on("session_start", (_, ctx, sub) => { if (!sub) shareDialogs(ctx.ui); });
 	for (const event of ["session_switch", "session_branch", "session_clear"]) on(event, (_, ctx, sub) => { if (!sub) reset(); });
 	on("session_shutdown", (_, ctx, sub) => {
-		if (!sub) return reset();
+		if (!sub) { reset(); return clear(); }
 		if (agents.delete(ctx.agent.id)) { save(); rest(); }
 	});
 
@@ -259,7 +358,7 @@ export default function (pi) {
 		prompt = plan ?? event.prompt; // omp starts on a plan with a prompt of its own
 		plan = undefined;
 		// A message sent while omp is working belongs to the same turn
-		if ( (turn?.phase !== "working" || turn.resting)) begin();
+		if (turn?.phase !== "working" || turn.resting) begin();
 	});
 	on("agent_start", (_, ctx, sub) => {
 		if (sub) agents.add(ctx.agent.id);
@@ -281,12 +380,11 @@ export default function (pi) {
 		const reply = event.messages?.findLast(message => message.role === "assistant");
 		if (event.willContinue && !event.awaitingAsyncWork) return;
 		if (reply?.stopReason === "aborted" || reply?.stopReason === "error") {
-			turn = undefined; // You stopped it, or it broke. There's nothing to show for it
-			return save();
+			turn = undefined; // You stopped it, it broke, or a plan is ready. Nothing to show for the reply itself
+			return saveSoon();
 		}
 		if (agents.size) { turn.resting = true; return save(); }
-		const text = (reply?.content ?? []).filter(part => part.type === "text").map(part => part.text).join("");
-		finish(/\?[\s*_)"]*$/.test(text) ? "question" : "done");
+		finish();
 	});
 
 	on("message_start", (event, ctx, sub) => {
