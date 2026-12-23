@@ -2,10 +2,6 @@
 # Builds OMP Live.app into build/Release
 set -eo pipefail
 cd "$(dirname "$0")"
-assets=Shared/Assets.xcassets
-mkdir -p "$assets"
-echo '{"info":{"author":"xcode","version":1}}' > "$assets/Contents.json"
-xcrun swift scripts/draw-logo.swift "$assets/Logo.imageset"
 # One scratch folder per copy of the project, so two builds never trip over each other
 obj="${TMPDIR:-/tmp}/omp-live-obj-$(pwd | cksum | cut -d' ' -f1)"
 # A new version number each time, or macOS keeps showing the old widget

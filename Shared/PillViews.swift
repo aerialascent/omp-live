@@ -2,7 +2,21 @@ import AppIntents
 import SwiftUI
 
 extension Color {
-    static let omp = Color(red: 0.976, green: 0.451, blue: 0.086)
+    /// The three colors omp paints its logo with.
+    static let ompPink = Color(red: 248 / 255, green: 79 / 255, blue: 204 / 255)
+    static let ompViolet = Color(red: 147 / 255, green: 98 / 255, blue: 244 / 255)
+    static let ompCyan = Color(red: 0, green: 219 / 255, blue: 228 / 255)
+}
+
+extension PillAttributes.Look {
+    /// For the logo, painted like omp's own.
+    var logo: AnyShapeStyle { paint([.ompPink, .ompViolet, .ompCyan]) }
+    /// For icons and buttons. No cyan, it's hard to see on white.
+    var accent: AnyShapeStyle { paint([.ompPink, .ompViolet]) }
+
+    private func paint(_ colors: [Color]) -> AnyShapeStyle {
+        mono ? AnyShapeStyle(.primary) : AnyShapeStyle(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+    }
 }
 
 extension PillAttributes.ContentState {
@@ -15,8 +29,6 @@ extension PillAttributes.ContentState {
             return "Question \(ask.number + 1) of \(ask.total)"
         }
     }
-
-    var accent: Color { look.mono ? .primary : .omp }
 
     var time: String { Self.clock(seconds) }
 
@@ -136,7 +148,7 @@ struct Dashboard: View {
     }
 
     private func symbol(_ name: String) -> some View {
-        Image(systemName: name).font(.system(size: 18, weight: .medium)).foregroundStyle(state.accent)
+        Image(systemName: name).font(.system(size: 18, weight: .medium)).foregroundStyle(state.look.accent)
     }
 
     private func row(_ label: String, value: String, footer: String = "",
@@ -207,13 +219,13 @@ struct Card: View {
                     ForEach(Array(ask.options.enumerated()), id: \.offset) { index, option in
                         Toggle(isOn: ask.picked.contains(index),
                                intent: AnswerIntent(ask: ask.id, number: ask.number, choice: index)) { Text(option) }
-                            .toggleStyle(OptionStyle(multi: ask.multi, accent: state.accent))
+                            .toggleStyle(OptionStyle(multi: ask.multi, look: state.look))
                     }
                     if ask.multi {
                         // Stays clickable with nothing picked yet, so a quick pick and send both count
                         Toggle(isOn: false,
                                intent: AnswerIntent(ask: ask.id, number: ask.number, choice: AnswerIntent.send)) { Text("Send") }
-                            .toggleStyle(SendStyle(accent: state.accent))
+                            .toggleStyle(SendStyle(look: state.look))
                     }
                 }
             } else if state.phase == .question {
@@ -228,7 +240,7 @@ struct Card: View {
 /// while a button only changes once the whole dropdown is redrawn.
 struct OptionStyle: ToggleStyle {
     var multi: Bool
-    var accent: Color
+    var look: PillAttributes.Look
 
     func makeBody(configuration: Configuration) -> some View {
         HStack {
@@ -237,23 +249,24 @@ struct OptionStyle: ToggleStyle {
             Image(systemName: configuration.isOn ? "checkmark.circle.fill" : "circle")
                 .opacity(multi || configuration.isOn ? 1 : 0)
         }
-        .modifier(AnswerStyle(fill: configuration.isOn && !multi ? accent : nil))
+        .modifier(AnswerStyle(look: look, filled: configuration.isOn && !multi))
     }
 }
 
 struct SendStyle: ToggleStyle {
-    var accent: Color
+    var look: PillAttributes.Look
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .frame(maxWidth: .infinity)
-            .modifier(AnswerStyle(fill: accent))
+            .modifier(AnswerStyle(look: look, filled: true))
             .opacity(configuration.isOn ? 0.5 : 1)
     }
 }
 
 struct AnswerStyle: ViewModifier {
-    var fill: Color?
+    var look: PillAttributes.Look
+    var filled: Bool
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
@@ -261,9 +274,23 @@ struct AnswerStyle: ViewModifier {
             .font(.system(size: 15, weight: .medium))
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .foregroundStyle(fill == nil ? .primary : fill == .primary && scheme == .dark ? Color.black : .white)
-            .background(fill ?? .primary.opacity(0.1), in: .rect(cornerRadius: 11))
+            .foregroundStyle(!filled ? .primary : look.mono && scheme == .dark ? Color.black : .white)
+            .background(filled ? look.accent : AnyShapeStyle(.primary.opacity(0.1)), in: .rect(cornerRadius: 11))
             .contentShape(.rect)
+    }
+}
+
+/// omp's pi sign, measured from the picture at the top of its readme.
+struct OmpMark: Shape {
+    static let size = CGSize(width: 178, height: 170)
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.addRect(CGRect(x: 0, y: 0, width: 178, height: 36))
+        path.addRect(CGRect(x: 24, y: 36, width: 36, height: 90))
+        path.addRect(CGRect(x: 97, y: 36, width: 36, height: 134))
+        return path.applying(CGAffineTransform(translationX: rect.minX, y: rect.minY)
+            .scaledBy(x: rect.width / Self.size.width, y: rect.height / Self.size.height))
     }
 }
 
@@ -275,10 +302,9 @@ struct Logo: View {
 
     var body: some View {
         let small = state.look.pulse && state.phase == .working && !state.frame.isMultiple(of: 2)
-        Image("Logo")
-            .resizable()
-            .scaledToFit()
-            .foregroundStyle(state.accent)
+        OmpMark()
+            .fill(state.look.logo)
+            .aspectRatio(OmpMark.size, contentMode: .fit)
             .frame(width: size, height: size)
             .scaleEffect(small ? 0.88 : 1)
             .animation(reduceMotion ? nil : .easeInOut(duration: 1), value: small)
@@ -299,13 +325,13 @@ struct StatusMark: View {
                 Text(state.time)
                     .font(.system(size: size * 0.94, weight: .semibold))
                     .monospacedDigit()
-                    .foregroundStyle(state.accent)
+                    .foregroundStyle(state.look.accent)
                     .fixedSize()
                     .transition(.opacity)
             case .working:
                 Circle()
                     .trim(from: 0, to: 0.7)
-                    .stroke(state.accent, style: StrokeStyle(lineWidth: size * 0.13, lineCap: .round))
+                    .stroke(state.look.accent, style: StrokeStyle(lineWidth: size * 0.13, lineCap: .round))
                     .padding(size * 0.12)
                     .frame(width: size, height: size)
                     // Under half a turn per beat, so the system always spins it the right way
@@ -326,7 +352,7 @@ struct StatusMark: View {
     private func symbol(_ name: String) -> some View {
         Image(systemName: name)
             .font(.system(size: size * 0.82, weight: .bold))
-            .foregroundStyle(state.accent)
+            .foregroundStyle(state.look.accent)
             .transition(.scale.combined(with: .opacity))
     }
 }

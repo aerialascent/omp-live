@@ -88,7 +88,7 @@ struct SettingsView: View {
     @ViewBuilder private var pill: some View {
         Section("Look") {
             Picker("Color", selection: $store.now.look.mono) {
-                Text("Orange").tag(false)
+                Text("omp").tag(false)
                 Text("Black & White").tag(true)
             }
         }
@@ -146,7 +146,7 @@ struct SettingsView: View {
         Toggle(isOn: isOn) {
             HStack(spacing: 9) {
                 ZStack { icon() }
-                    .foregroundStyle(store.now.look.mono ? Color.primary : .omp)
+                    .foregroundStyle(store.now.look.accent)
                     .frame(width: 22)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {

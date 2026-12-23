@@ -70,7 +70,7 @@ Click **Settings** in the dropdown, or open OMP Live from `~/Applications`.
 
 | Tab | What you can change |
 | --- | --- |
-| Pill | Orange or black & white, spinner or time, pulsing logo, how long the check mark stays (10 seconds to 5 minutes, or until your next message) |
+| Pill | omp's colors or black & white, spinner or time, pulsing logo, how long the check mark stays (10 seconds to 5 minutes, or until your next message) |
 | Dropdown | Which lines show: model, effort, tokens, time, subagents, threads |
 | Alerts | Answering from the pill (on at first), a sound when omp needs you, a sound when it's done (both off at first) |
 
@@ -107,4 +107,4 @@ Source available. It's free for anyone, at work too. You can change it and share
 
 Claude Live, which this is built on, is made by [ascent](https://github.com/aerialascent).
 
-The logo has the shape of omp's own icon, drawn again in one color. omp is under the MIT License, see [LICENSE-omp-logo](LICENSE-omp-logo).
+The logo and its colors are omp's own, drawn again in code. omp is under the MIT License, see [LICENSE-omp-logo](LICENSE-omp-logo).
