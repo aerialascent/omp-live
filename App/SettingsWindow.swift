@@ -41,23 +41,13 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     /// Let go of it, or the preview keeps animating behind the scenes.
     func windowWillClose(_ notification: Notification) { window = nil }
 
-    /// An app without a Dock icon still needs a menu for Cmd+W, Cmd+Q and shortcuts like Cmd+V to work.
+    /// An app without a Dock icon still needs a menu for Cmd+W and Cmd+Q to work.
     static func menu() -> NSMenu {
-        let menu = NSMenu()
-        func add(_ title: String, _ items: [(String, Selector, String)]) {
-            let submenu = NSMenu(title: title), item = NSMenuItem()
-            for (title, action, key) in items { submenu.addItem(withTitle: title, action: action, keyEquivalent: key) }
-            item.submenu = submenu
-            menu.addItem(item)
-        }
-        add("OMP Live", [("Close Window", #selector(NSWindow.performClose(_:)), "w"),
-                         ("Quit OMP Live", #selector(NSApplication.terminate(_:)), "q")])
-        add("Edit", [("Undo", Selector(("undo:")), "z"),
-                     ("Redo", Selector(("redo:")), "Z"), // The capital stands for Shift
-                     ("Cut", #selector(NSText.cut(_:)), "x"),
-                     ("Copy", #selector(NSText.copy(_:)), "c"),
-                     ("Paste", #selector(NSText.paste(_:)), "v"),
-                     ("Select All", #selector(NSText.selectAll(_:)), "a")])
+        let menu = NSMenu(), item = NSMenuItem(), app = NSMenu()
+        app.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        app.addItem(withTitle: "Quit OMP Live", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        item.submenu = app
+        menu.addItem(item)
         return menu
     }
 }

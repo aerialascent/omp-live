@@ -8,11 +8,6 @@ extension Color {
     static let ompCyan = Color(red: 0, green: 219 / 255, blue: 228 / 255)
 }
 
-extension EnvironmentValues {
-    /// macOS shrinks the dropdown by itself. The answer box uses the same parts, and has to do it here.
-    @Entry var scale: CGFloat = 1
-}
-
 extension PillAttributes.Look {
     /// For the logo, painted like omp's own.
     var logo: AnyShapeStyle { paint([.ompPink, .ompViolet, .ompCyan]) }
@@ -212,17 +207,21 @@ struct Card: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            CardHeader(state: state, column: column)
+            HStack(spacing: 12) {
+                Logo(state: state, size: 18)
+                    .frame(width: column, height: column)
+                Text(state.title).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                Spacer(minLength: 8)
+                StatusMark(state: state, size: 21)
+            }
             if let ask = state.ask {
                 Text(ask.text)
                     .font(.system(size: 16))
-                    .lineLimit(ask.options.isEmpty ? 6 : nil) // The box shows all of it
                     .fixedSize(horizontal: false, vertical: true)
                 VStack(spacing: 8) {
                     if ask.options.isEmpty {
-                        // Nobody can type in a Live Activity, so the app puts a box in its place that looks the same
-                        Link(destination: box(for: ask)) {
-                            Text(ask.typed ? "Type your answer" : "Choose an answer")
+                        Link(destination: omp) {
+                            Text("Answer in omp")
                                 .frame(maxWidth: .infinity)
                                 .modifier(AnswerStyle(look: state.look, filled: true))
                         }
@@ -243,7 +242,7 @@ struct Card: View {
                     if ask.other || skip {
                         HStack(spacing: 0) {
                             if ask.other {
-                                Link(destination: box(for: ask)) { Text("Type your own").modifier(QuietStyle()) }
+                                Link(destination: omp) { Text("Type your own in omp").modifier(QuietStyle()) }
                                     .buttonStyle(.plain)
                             }
                             if skip {
@@ -262,23 +261,8 @@ struct Card: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func box(for ask: PillAttributes.Ask) -> URL { URL(string: "omplive://answer")!.appending(path: ask.id) }
-}
-
-struct CardHeader: View {
-    let state: PillAttributes.ContentState
-    var column: CGFloat?
-    @Environment(\.scale) private var scale
-
-    var body: some View {
-        HStack(spacing: 12 * scale) {
-            Logo(state: state, size: 18 * scale)
-                .frame(width: column, height: column)
-            Text(state.title).font(.system(size: 17 * scale, weight: .semibold)).lineLimit(1)
-            Spacer(minLength: 8 * scale)
-            StatusMark(state: state, size: 21 * scale)
-        }
-    }
+    /// Nobody can type in a Live Activity, so this goes to the app omp runs in.
+    private var omp: URL { URL(string: "omplive://answer")! }
 }
 
 /// One answer. These are toggles because macOS flips a toggle the moment it's clicked,
@@ -288,24 +272,13 @@ struct OptionStyle: ToggleStyle {
     var look: PillAttributes.Look
 
     func makeBody(configuration: Configuration) -> some View {
-        OptionRow(on: configuration.isOn, multi: multi, look: look) { configuration.label.lineLimit(2) }
-    }
-}
-
-struct OptionRow<Label: View>: View {
-    var on: Bool
-    var multi: Bool
-    var look: PillAttributes.Look
-    @ViewBuilder var label: Label
-    @Environment(\.scale) private var scale
-
-    var body: some View {
-        HStack(spacing: 8 * scale) {
-            label.multilineTextAlignment(.leading)
-            Spacer(minLength: 8 * scale)
-            Image(systemName: on ? "checkmark.circle.fill" : "circle").opacity(multi || on ? 1 : 0)
+        HStack {
+            configuration.label.lineLimit(2).multilineTextAlignment(.leading)
+            Spacer(minLength: 8)
+            Image(systemName: configuration.isOn ? "checkmark.circle.fill" : "circle")
+                .opacity(multi || configuration.isOn ? 1 : 0)
         }
-        .modifier(AnswerStyle(look: look, filled: on && !multi))
+        .modifier(AnswerStyle(look: look, filled: configuration.isOn && !multi))
     }
 }
 
@@ -328,14 +301,12 @@ struct SkipStyle: ToggleStyle {
 
 /// Just the word, so it doesn't compete with the buttons above it.
 struct QuietStyle: ViewModifier {
-    @Environment(\.scale) private var scale
-
     func body(content: Content) -> some View {
         content
-            .font(.system(size: 14 * scale))
+            .font(.system(size: 14))
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 7 * scale)
+            .padding(.vertical, 7)
             .contentShape(.rect)
     }
 }
@@ -343,17 +314,15 @@ struct QuietStyle: ViewModifier {
 struct AnswerStyle: ViewModifier {
     var look: PillAttributes.Look
     var filled: Bool
-    static let corner: CGFloat = 11
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.scale) private var scale
 
     func body(content: Content) -> some View {
         content
-            .font(.system(size: 15 * scale, weight: .medium))
-            .padding(.horizontal, 14 * scale)
-            .padding(.vertical, 10 * scale)
+            .font(.system(size: 15, weight: .medium))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
             .foregroundStyle(!filled ? .primary : look.mono && scheme == .dark ? Color.black : .white)
-            .background(filled ? look.accent : AnyShapeStyle(.primary.opacity(0.1)), in: .rect(cornerRadius: Self.corner * scale))
+            .background(filled ? look.accent : AnyShapeStyle(.primary.opacity(0.1)), in: .rect(cornerRadius: 11))
             .contentShape(.rect)
     }
 }

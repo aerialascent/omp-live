@@ -11,10 +11,9 @@ struct PillAttributes: ActivityAttributes {
         var number: Int
         var total: Int
         var text: String
-        var options: [String] // Empty if it takes the box: the answer has to be typed, or there are too many options
+        var options: [String] // Empty if it has to be answered in omp
         var multi: Bool
         var picked: [Int]
-        var typed: Bool       // The answer has to be typed
         var optional: Bool    // Can be skipped
         var other: Bool       // You can also type an answer that isn't in the options
     }

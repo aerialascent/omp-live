@@ -9,9 +9,10 @@ struct SessionRecord: Decodable {
         var picked: [Int]     // Options that are ticked from the start
         var other: Bool       // You can also type an answer that isn't in the options
         var optional: Bool    // Can be left empty
-        var start: String     // Text that's already in the field
-        var hint: String      // Gray text in the empty field
-        var long: Bool        // The field is for more than one line
+        var start: String     // Text that's already in the field, for when it's skipped
+
+        /// The pill has buttons for up to six options, and nobody can type in it.
+        var fits: Bool { (1...6).contains(options.count) }
     }
     struct Ask: Decodable {
         var id: String
@@ -34,7 +35,7 @@ struct SessionRecord: Decodable {
     var tokens: Int     // Written this turn
     var guessing: Bool  // Part of the tokens is an estimate, the reply is still being written
     var agents: Int     // Subagents at work
-    var ask: Ask?       // Only if it can be answered from the pill or the box
+    var ask: Ask?       // Only if omp takes an answer from outside the terminal
     var asked: Double   // When the question on screen came up, 0 = there is none
 
     var isLive: Bool {
@@ -46,5 +47,5 @@ struct SessionRecord: Decodable {
 /// The answer to one question. omp-live.js reads a list of these.
 struct Answer: Codable, Equatable {
     var picks: [Int] = []
-    var text = "" // What was typed, on its own or as the "other" answer
+    var text = "" // What was already in the field, if you skip one you'd have to type
 }

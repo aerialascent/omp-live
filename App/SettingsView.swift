@@ -201,7 +201,7 @@ private struct Preview: View {
         var state = PillAttributes.ContentState(phase: .question, frame: 0, look: settings.look)
         if settings.answersInPill {
             state.ask = .init(id: "", number: 0, total: 1, text: "Which color should the button be?",
-                              options: ["Red", "Green", "Blue"], multi: false, picked: [], typed: false, optional: false, other: false)
+                              options: ["Red", "Green", "Blue"], multi: false, picked: [], optional: false, other: false)
         }
         return state
     }

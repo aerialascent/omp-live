@@ -124,7 +124,7 @@ const newId = () => `${process.pid}-${Date.now()}-${++count}`;
 
 /** All the app wants to know about a question. It counts on every part being there. */
 const question = known => ({
-	text: "", options: [], multi: false, picked: [], other: false, optional: false, start: "", hint: "", long: false, ...known,
+	text: "", options: [], multi: false, picked: [], other: false, optional: false, start: "", ...known,
 });
 
 /**
@@ -252,7 +252,7 @@ async function formQuestions(html) {
 		if (field.kind === "text") {
 			return {
 				...known,
-				ask: { optional: !field.required, start: field.value, hint: plain(field.placeholder, 200), long: field.multiline },
+				ask: { optional: !field.required, start: field.value },
 				value: ({ text }) => textValue(field, field.multiline ? text : text.replace(/\s*\n\s*/g, " ")),
 			};
 		}

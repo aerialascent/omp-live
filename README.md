@@ -56,7 +56,7 @@ Click the pill for the dropdown. It can show:
 
 You can answer these from the dropdown. omp shows them too, and whichever you answer first counts:
 
-- Questions. If you have to type the answer or the list is long, the dropdown turns into a tiny box for it. It stays for the rest of the questions, or press Esc to go back to the pill
+- Questions with up to six options. If one has more or needs you to type, there's a button that brings up omp instead
 - Plans that wait for your OK
 - Commands and edits that wait for your OK, if omp asks for those. This works in omp 19.8.4 but not in 19.2.1. Long ones have to be answered in omp, because the pill can't show all of what you'd be allowing
 

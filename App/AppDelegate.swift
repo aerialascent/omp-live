@@ -36,9 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         log.notice("Opened a link: \(url.host() ?? "", privacy: .public)")
         if url.host() == "settings" {
             settings.show()
-        } else if url.host() == "answer", pill.openBox(url.lastPathComponent) {
-            log.notice("Opened the answer box")
-        } else if pill.justRedrewAnswers {
+        } else if url.host() != "answer", pill.justRedrewAnswers {
             log.notice("Ignored it, that click was meant for an answer")
         } else {
             openChatApp(from: pill.shownPid)

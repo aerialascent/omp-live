@@ -39,20 +39,22 @@ final class PillController {
         /// What the pill shows of the question that's up now.
         func ask(_ id: String) -> PillAttributes.Ask? {
             guard let question else { return nil }
-            let fits = (1...6).contains(question.options.count) // Otherwise it takes the box
+            let fits = question.fits && !needsOmp
             return .init(id: id, number: answers.count, total: questions.count,
                          text: question.text.short(300), // macOS caps an update at 4 KB
                          options: fits ? question.options.map { $0.short(80) } : [],
                          multi: fits && question.multi, picked: fits ? picked : [],
-                         typed: question.options.isEmpty, optional: question.optional, other: fits && question.other)
+                         optional: question.optional && !needsOmp, other: fits && question.other)
         }
+        /// The pill can't take one of the answers omp needs. omp starts over at the first question,
+        /// so it gets all of them. Otherwise you'd click answers for nothing.
+        private var needsOmp: Bool { questions.contains { !$0.fits && !$0.optional } }
         var done: Bool { answers.count >= questions.count }
         var question: SessionRecord.Question? { done ? nil : questions[answers.count] }
         var halfway: Bool { !done && !(answers.isEmpty && Set(picked) == Set(ticked)) }
         /// Boxes can be ticked from the start. So can a single choice, but that one still takes a click.
         private var ticked: [Int] { question.map { $0.multi ? $0.picked : [] } ?? [] }
     }
-    private let box = AnswerBox()
     // Prompts and questions that were already there on the last look
     private var known: Set<String> = []
     // The last time the pill was surely on screen: it had just come up, or someone clicked an answer
@@ -229,7 +231,7 @@ final class PillController {
             guard question.optional else { return }
             draft.answers.append(Answer(text: question.options.isEmpty ? question.start : ""))
         } else if choice == AnswerIntent.send {
-            // A click on a box can get lost, so nothing picked never counts as an answer. That's what Skip is for
+            // A click on a checkbox can get lost, so nothing picked never counts as an answer. That's what Skip is for
             guard question.multi, !draft.picked.isEmpty else { return }
             draft.answers.append(Answer(picks: draft.picked.sorted()))
         } else {
@@ -240,37 +242,11 @@ final class PillController {
                 draft.answers.append(Answer(picks: [choice]))
             }
         }
-        keep(draft, for: ask, from: "pill")
-    }
-
-    /// Opens the box for an answer the pill can't take. False if nothing is waiting for one anymore.
-    func openBox(_ id: String) -> Bool {
-        guard let record = liveRecords().first(where: { $0.ask?.id == id }), let ask = record.ask else { return false }
-        let draft = drafts[id] ?? Draft(ask.questions)
-        guard !draft.done else { return false }
-        drafts[id] = draft
-        showBox(draft, for: id, chat: record.name)
-        return true
-    }
-
-    private func showBox(_ draft: Draft, for id: String, chat: String) {
-        guard let question = draft.question, let ask = draft.ask(id) else { return }
-        box.show(.init(ask: ask, question: question, picked: draft.picked), chat: chat, look: settings.look) { [weak self] answer in
-            guard let self, var draft = drafts[id], draft.answers.count == ask.number else { return } // Sent already
-            draft.answers.append(answer)
-            // It stays for the rest, or you'd have to open the pill again for each one
-            if draft.done { box.close() } else { showBox(draft, for: id, chat: chat) }
-            keep(draft, for: id, from: "box")
-        }
-    }
-
-    /// Once every question has an answer, omp gets them.
-    private func keep(_ draft: Draft, for ask: String, from place: String) {
         drafts[ask] = draft
         if draft.done {
             do {
                 try JSONEncoder().encode(draft.answers).write(to: answers.appending(path: "\(ask).json"), options: .atomic)
-                log.notice("Answered from the \(place, privacy: .public)")
+                log.notice("Answered from the pill")
             } catch {
                 drafts[ask] = nil // Ask again, omp is still waiting
                 log.error("Could not save the answer: \(error.localizedDescription, privacy: .public)")
@@ -286,14 +262,9 @@ final class PillController {
             drafts[id] = nil
             try? FileManager.default.removeItem(at: answers.appending(path: "\(id).json"))
         }
-        // Answered on the pill or in the terminal, or the chat was closed
-        if let open = box.item?.ask, drafts[open.id]?.answers.count != open.number { box.close() }
         // A question beats working, working beats done. After that, the newest chat wins,
         // but a question someone is half way through answering stays up.
-        let held = { (record: SessionRecord) in
-            guard let id = record.ask?.id else { return 0 }
-            return self.box.item?.ask.id == id || self.drafts[id]?.halfway == true ? 1 : 0
-        }
+        let held = { (record: SessionRecord) in record.ask.flatMap { self.drafts[$0.id] }?.halfway == true ? 1 : 0 }
         guard let record = records.max(by: { (rank($0), held($0), $0.updated) < (rank($1), held($1), $1.updated) }) else {
             timer?.invalidate(); timer = nil
             if let activity { await activity.end(nil, dismissalPolicy: .immediate); log.notice("Ended") }
