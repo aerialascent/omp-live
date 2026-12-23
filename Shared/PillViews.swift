@@ -22,7 +22,7 @@ extension PillAttributes.Look {
 extension PillAttributes.ContentState {
     var title: String {
         switch phase {
-        case .working: return "Working"
+        case .working: return chatsWorking > 1 ? "\(chatsWorking) chats working" : "Working"
         case .done: return "Done"
         case .question:
             guard let ask, ask.total > 1 else { return "Needs you" }
@@ -360,6 +360,7 @@ struct Logo: View {
 }
 
 /// Spinner (or the time) while working, then a check mark or a question mark.
+/// A number if more than one chat is working, which goes down as they finish.
 struct StatusMark: View {
     let state: PillAttributes.ContentState
     var size: CGFloat
@@ -368,13 +369,11 @@ struct StatusMark: View {
     var body: some View {
         ZStack {
             switch state.phase {
+            case .working where state.chatsWorking > 0:
+                text("\(state.chatsWorking)")
+                    .contentTransition(.numericText(value: Double(state.chatsWorking)))
             case .working where state.look.timeInPill:
-                Text(state.time)
-                    .font(.system(size: size * 0.94, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(state.look.accent)
-                    .fixedSize()
-                    .transition(.opacity)
+                text(state.time)
             case .working:
                 Circle()
                     .trim(from: 0, to: 0.7)
@@ -392,8 +391,18 @@ struct StatusMark: View {
         .frame(minWidth: size)
         .frame(height: size)
         .animation(.spring(duration: 0.25), value: state.phase)
+        .animation(.spring(duration: 0.25), value: state.chatsWorking)
         .accessibilityElement()
         .accessibilityLabel(state.title)
+    }
+
+    private func text(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: size * 0.94, weight: .semibold))
+            .monospacedDigit()
+            .foregroundStyle(state.look.accent)
+            .fixedSize()
+            .transition(.opacity)
     }
 
     private func symbol(_ name: String) -> some View {

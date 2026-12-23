@@ -1,6 +1,6 @@
 # OMP Live
 
-A little Live Activity in your Mac's menu bar for [omp (oh-my-pi)](https://github.com/can1357/oh-my-pi). A spinner (or the time) while omp works, a check mark when it's done, a question mark when it needs you.
+A little Live Activity in your Mac's menu bar for [omp (oh-my-pi)](https://github.com/can1357/oh-my-pi). A spinner (or the time) while omp works, a number when more than one chat is working, a check mark when it's done, a question mark when it needs you.
 
 ![The small pills, the dropdown with model, tokens, subagents, time and chats, and a command you can approve](docs/preview.png)
 

@@ -159,6 +159,20 @@ final class PillController {
         }
     }
 
+    /// How many chats are working, or 0 if there's just one and the pill can show its time.
+    private func chatsWorking(in records: [SessionRecord]) -> Int {
+        let working = records.filter { record in
+            // Or answered from the pill, and omp is picking it up
+            record.phase == .working || record.ask.flatMap { drafts[$0.id] }?.done == true
+        }
+        guard working.count == 1 else { return working.count }
+        // The last one stays a "1" for a moment, so you can see that another one finished
+        let justFinished = records.contains {
+            $0.phase == .done && $0.updated > working[0].start && Date().timeIntervalSince1970 - $0.updated < 5
+        }
+        return justFinished ? 1 : 0
+    }
+
     /// Plays a sound when a chat finishes or starts asking, if that's turned on.
     private func playSounds(for records: [SessionRecord]) {
         let old = phases
@@ -194,6 +208,7 @@ final class PillController {
                 state.moreThreads = all.count - state.threads.count
             }
             state.seconds = max(0, Int(Date().timeIntervalSince1970 - record.start))
+            state.chatsWorking = chatsWorking(in: records)
         }
         return state
     }
