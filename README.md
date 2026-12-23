@@ -60,7 +60,7 @@ You can answer these from the dropdown. omp shows them too, and whichever you an
 - Plans that wait for your OK
 - Commands and edits that wait for your OK, if omp asks for those. This works in omp 19.8.4 but not in 19.2.1. Long ones have to be answered in omp, because the pill can't show all of what you'd be allowing
 
-Clicking the pill or the dropdown (not a button or Settings) brings up the app omp runs in, like your terminal or editor. It brings the app forward, not a certain window or tab.
+Clicking the pill or the dropdown (not a button or Settings) brings up the app omp runs in, like your terminal or editor. It brings the app forward, not a certain window or tab. If omp runs in tmux or over ssh, it can't tell which app that is, so nothing happens.
 
 It only shows chats you have open in a terminal, not scripts that run omp in the background.
 
