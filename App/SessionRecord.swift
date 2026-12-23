@@ -34,7 +34,7 @@ struct SessionRecord: Decodable {
     var tokens: Int     // Written this turn
     var guessing: Bool  // Part of the tokens is an estimate, the reply is still being written
     var agents: Int     // Subagents at work
-    var ask: Ask?       // Only if it can be answered from the pill or the window
+    var ask: Ask?       // Only if it can be answered from the pill or the box
     var asked: Double   // When the question on screen came up, 0 = there is none
 
     var isLive: Bool {

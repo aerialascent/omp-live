@@ -217,12 +217,12 @@ struct Card: View {
             if let ask = state.ask {
                 Text(ask.text)
                     .font(.system(size: 16))
-                    .lineLimit(ask.options.isEmpty ? 6 : nil) // The window shows all of it
+                    .lineLimit(ask.options.isEmpty ? 6 : nil) // The box shows all of it
                     .fixedSize(horizontal: false, vertical: true)
                 VStack(spacing: 8) {
                     if ask.options.isEmpty {
-                        // Nobody can type in a Live Activity, so the app opens a small window for it
-                        Link(destination: window(for: ask)) {
+                        // Nobody can type in a Live Activity, so the app opens a tiny box for it
+                        Link(destination: box(for: ask)) {
                             Text(ask.typed ? "Type your answer" : "Choose an answer")
                                 .frame(maxWidth: .infinity)
                                 .modifier(AnswerStyle(look: state.look, filled: true))
@@ -244,7 +244,7 @@ struct Card: View {
                     if ask.other || skip {
                         HStack(spacing: 0) {
                             if ask.other {
-                                Link(destination: window(for: ask)) { Text("Type your own").modifier(QuietStyle()) }
+                                Link(destination: box(for: ask)) { Text("Type your own").modifier(QuietStyle()) }
                                     .buttonStyle(.plain)
                             }
                             if skip {
@@ -263,7 +263,7 @@ struct Card: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func window(for ask: PillAttributes.Ask) -> URL { URL(string: "omplive://answer")!.appending(path: ask.id) }
+    private func box(for ask: PillAttributes.Ask) -> URL { URL(string: "omplive://answer")!.appending(path: ask.id) }
 }
 
 /// One answer. These are toggles because macOS flips a toggle the moment it's clicked,
